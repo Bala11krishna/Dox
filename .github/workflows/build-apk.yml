@@ -6,90 +6,232 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Setup Java & Android Tools
+      - name: Setup Java 17 & Android SDK
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+      - uses: android-actions/setup-android@v3
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Build-Tools & Platform
+      - name: Generate Native Android Project
         run: |
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          mkdir -p DoxApp/app/src/main/java/com/bala/dox
+          mkdir -p DoxApp/app/src/main/res/drawable
+          mkdir -p DoxApp/app/src/main/res/values
+          curl -sL "https://bala11krishna.github.io/Dox/logo.png" -o DoxApp/app/src/main/res/drawable/app_logo.png
 
-      - name: Build Native TWA APK with Open-With Support
-        run: |
-          npm install -g @bubblewrap/cli
-          keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
-          mkdir dox-android && cd dox-android
-          cat << 'EOF' > twa-manifest.json
-          {
-            "packageId": "com.bala.dox",
-            "host": "bala11krishna.github.io",
-            "name": "Dox",
-            "launcherName": "Dox",
-            "display": "standalone",
-            "themeColor": "#0f172a",
-            "themeColorDark": "#000000",
-            "navigationColor": "#0f172a",
-            "navigationColorDark": "#000000",
-            "navigationDividerColor": "#0f172a",
-            "navigationDividerColorDark": "#000000",
-            "backgroundColor": "#0f172a",
-            "enableNotifications": true,
-            "startUrl": "/Dox/index.html",
-            "iconUrl": "https://bala11krishna.github.io/Dox/logo.png",
-            "maskableIconUrl": "https://bala11krishna.github.io/Dox/logo.png",
-            "splashScreenFadeOutDuration": 300,
-            "signingKey": {
-              "path": "../dox.keystore",
-              "alias": "doxkey"
-            },
-            "appVersionName": "2.0.0",
-            "appVersionCode": 2,
-            "shortcuts": [],
-            "generatorApp": "bubblewrap-cli",
-            "webManifestUrl": "https://bala11krishna.github.io/Dox/manifest.json",
-            "fallbackType": "customtabs",
-            "features": {},
-            "alphaDependencies": { "enabled": false },
-            "enableSiteSettingsShortcut": true,
-            "isChromeOSOnly": false,
-            "isMetaQuest": false,
-            "fullScopeUrl": "https://bala11krishna.github.io/Dox/",
-            "minSdkVersion": 21,
-            "orientation": "portrait",
-            "fingerprints": [],
-            "additionalTrustedOrigins": [],
-            "retainedBundles": [],
-            "appVersion": "2.0.0"
+          cat << 'EOF' > DoxApp/settings.gradle
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Dox"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > DoxApp/build.gradle
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
           }
           EOF
-          bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
-          python3 -c '
-          p = "app/src/main/AndroidManifest.xml"
-          txt = open(p).read()
-          intent = """<intent-filter>
-              <action android:name="android.intent.action.VIEW" />
-              <action android:name="android.intent.action.SEND" />
-              <category android:name="android.intent.category.DEFAULT" />
-              <category android:name="android.intent.category.BROWSABLE" />
-              <data android:scheme="file" />
-              <data android:scheme="content" />
-              <data android:mimeType="*/*" />
-          </intent-filter>
-          </activity>"""
-          open(p, "w").write(txt.replace("</activity>", intent, 1))
-          '
-          export BUBBLEWRAP_KEYSTORE_PASSWORD=123456
-          export BUBBLEWRAP_KEY_PASSWORD=123456
-          bubblewrap build --skipPwaValidation
+
+          cat << 'EOF' > DoxApp/app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.bala.dox'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.bala.dox"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release { minifyEnabled false }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat << 'EOF' > DoxApp/app/src/main/res/values/styles.xml
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:statusBarColor">#0f172a</item>
+                  <item name="android:navigationBarColor">#0f172a</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > DoxApp/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <application
+                  android:label="Dox"
+                  android:icon="@drawable/app_logo"
+                  android:theme="@style/AppTheme"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="file" />
+                          <data android:scheme="content" />
+                          <data android:mimeType="*/*" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > DoxApp/app/src/main/java/com/bala/dox/MainActivity.java
+          package com.bala.dox;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.OpenableColumns;
+          import android.util.Base64;
+          import android.webkit.*;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private ValueCallback<Uri[]> filePathCallback;
+              private Uri pendingUri = null;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  webView = new WebView(this);
+                  setContentView(webView);
+
+                  WebSettings s = webView.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowContentAccess(true);
+                  s.setDatabaseEnabled(true);
+
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                          filePathCallback = cb;
+                          Intent i = params.createIntent();
+                          startActivityForResult(i, 100);
+                          return true;
+                      }
+                  });
+
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          if (pendingUri != null) {
+                              injectUriToDox(pendingUri);
+                              pendingUri = null;
+                          }
+                      }
+                  });
+
+                  handleIncomingIntent(getIntent());
+                  webView.loadUrl("https://bala11krishna.github.io/Dox/index.html");
+              }
+
+              @Override
+              protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  handleIncomingIntent(intent);
+                  if (pendingUri != null) {
+                      injectUriToDox(pendingUri);
+                      pendingUri = null;
+                  }
+              }
+
+              private void handleIncomingIntent(Intent intent) {
+                  if (intent == null) return;
+                  String action = intent.getAction();
+                  if (Intent.ACTION_VIEW.equals(action)) {
+                      pendingUri = intent.getData();
+                  } else if (Intent.ACTION_SEND.equals(action)) {
+                      pendingUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                  }
+              }
+
+              private void injectUriToDox(Uri uri) {
+                  try {
+                      String name = "shared_file";
+                      Cursor c = getContentResolver().query(uri, null, null, null, null);
+                      if (c != null && c.moveToFirst()) {
+                          int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                          if (idx >= 0) name = c.getString(idx);
+                          c.close();
+                      }
+                      String mime = getContentResolver().getType(uri);
+                      if (mime == null) mime = "application/octet-stream";
+
+                      InputStream is = getContentResolver().openInputStream(uri);
+                      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                      is.close();
+
+                      String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                      String safeName = name.replace("'", "\\'");
+                      String js = "(async function(){ const res = await fetch('data:" + mime + ";base64," + b64 + "'); const blob = await res.blob(); const file = new File([blob], '" + safeName + "', {type:'" + mime + "'}); if(typeof processIncomingFile==='function'){ processIncomingFile(file, true); } })();";
+                      webView.evaluateJavascript(js, null);
+                  } catch (Exception e) { e.printStackTrace(); }
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 100 && filePathCallback != null) {
+                      Uri[] results = (res == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;
+                      filePathCallback.onReceiveValue(results);
+                      filePathCallback = null;
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (webView.canGoBack()) webView.goBack();
+                  else super.onBackPressed();
+              }
+          }
+          EOF
+
+      - name: Build & Sign APK
+        run: |
+          cd DoxApp
+          gradle wrapper --gradle-version 8.5
+          ./gradlew assembleRelease
+          keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
+          $ANDROID_HOME/build-tools/34.0.0/apksigner sign --ks dox.keystore --ks-pass pass:123456 --key-pass pass:123456 --out Dox-Signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Upload Dox APK
         uses: actions/upload-artifact@v4
         with:
           name: Dox-Signed-APK
-          path: dox-android/app-release-signed.apk
+          path: DoxApp/Dox-Signed.apk
