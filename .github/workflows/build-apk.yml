@@ -1,4 +1,3 @@
-
 name: Build Dox APK
 on:
   workflow_dispatch:
@@ -16,35 +15,65 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install Bubblewrap CLI
-        run: npm install -g @bubblewrap/cli
+      - name: Accept Android SDK Licenses
+        run: |
+          mkdir -p $ANDROID_HOME/licenses
+          echo "24333f8a63b6825ea9c5514f83c2829b004d1fee" > $ANDROID_HOME/licenses/android-sdk-license
+          echo "84831b9409646a918e30573bab4c9c91346d8abd" > $ANDROID_HOME/licenses/android-sdk-preview-license
 
-      - name: Create Signing Keystore
+      - name: Create Keystore & TWA Config
         run: |
           keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
-
-      - name: Initialize & Inject Open-With Intent Filter
-        run: |
-          mkdir dox-android && cd dox-android
-          bubblewrap init --manifest=https://bala11krishna.github.io/Dox/manifest.json --directory=. <<EOF
-          Dox
-          Dox
-          com.bala.dox
-          https://bala11krishna.github.io
-          /Dox/index.html
-          #0f172a
-          #0f172a
-          https://bala11krishna.github.io/Dox/logo.png
-          https://bala11krishna.github.io/Dox/logo.png
-          standalone
-          portrait
-          no
-          no
-          ../dox.keystore
-          doxkey
-          y
-          y
+          mkdir dox-android
+          cat << 'EOF' > dox-android/twa-manifest.json
+          {
+            "packageId": "com.bala.dox",
+            "host": "bala11krishna.github.io",
+            "name": "Dox",
+            "launcherName": "Dox",
+            "display": "standalone",
+            "themeColor": "#0f172a",
+            "themeColorDark": "#000000",
+            "navigationColor": "#0f172a",
+            "navigationColorDark": "#000000",
+            "navigationDividerColor": "#0f172a",
+            "navigationDividerColorDark": "#000000",
+            "backgroundColor": "#0f172a",
+            "enableNotifications": true,
+            "startUrl": "/Dox/index.html",
+            "iconUrl": "https://bala11krishna.github.io/Dox/logo.png",
+            "maskableIconUrl": "https://bala11krishna.github.io/Dox/logo.png",
+            "splashScreenFadeOutDuration": 300,
+            "signingKey": {
+              "path": "../dox.keystore",
+              "alias": "doxkey"
+            },
+            "appVersionName": "2.0.0",
+            "appVersionCode": 2,
+            "shortcuts": [],
+            "generatorApp": "bubblewrap-cli",
+            "webManifestUrl": "https://bala11krishna.github.io/Dox/manifest.json",
+            "fallbackType": "customtabs",
+            "features": {},
+            "alphaDependencies": { "enabled": false },
+            "enableSiteSettingsShortcut": true,
+            "isChromeOSOnly": false,
+            "isMetaQuest": false,
+            "fullScopeUrl": "https://bala11krishna.github.io/Dox/",
+            "minSdkVersion": 21,
+            "orientation": "portrait",
+            "fingerprints": [],
+            "additionalTrustedOrigins": [],
+            "retainedBundles": [],
+            "appVersion": "2.0.0"
+          }
           EOF
+
+      - name: Generate Project, Inject Open-With & Build APK
+        run: |
+          npm install -g @bubblewrap/cli
+          cd dox-android
+          bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
           python3 -c '
           p = "app/src/main/AndroidManifest.xml"
           txt = open(p).read()
@@ -60,10 +89,9 @@ jobs:
           </activity>"""
           open(p, "w").write(txt.replace("</activity>", intent, 1))
           '
-          bubblewrap build --skipPwaValidation <<EOF
-          123456
-          123456
-          EOF
+          export BUBBLEWRAP_KEYSTORE_PASSWORD=123456
+          export BUBBLEWRAP_KEY_PASSWORD=123456
+          bubblewrap build --skipPwaValidation
 
       - name: Upload Dox APK
         uses: actions/upload-artifact@v4
