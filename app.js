@@ -1,4 +1,3 @@
-// Configure PDF.js Worker properly so large PDFs never fail
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
@@ -12,7 +11,8 @@ let appState = {
   convertSourceFile: null,
   lastConvertedBlob: null,
   lastConvertedName: null,
-  lastConvertedId: null
+  lastConvertedId: null,
+  currentExcelWorkbook: null
 };
 
 const EDITABLE_EXTS = ['txt', 'js', 'html', 'htm', 'css', 'json', 'md', 'csv', 'py', 'xml', 'log', 'ini', 'sql', 'ts', 'php', 'java', 'c', 'cpp', 'sh', 'bat', 'yaml'];
@@ -27,7 +27,7 @@ const ALL_EXTENSIONS = [
 ];
 
 // ==========================================
-// INDEXED-DB STORAGE (Supports 50MB+ Files!)
+// INDEXED-DB STORAGE
 // ==========================================
 const DB_NAME = 'DoxLargeStorageDB';
 const STORE_NAME = 'files';
@@ -37,9 +37,7 @@ function openDB() {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -77,6 +75,54 @@ async function dbDeleteFile(id) {
 }
 
 // ==========================================
+// TWO-FINGER PINCH-TO-ZOOM ENGINE
+// ==========================================
+let zoomScale = 1;
+let initialPinchDistance = null;
+let initialZoomScale = 1;
+
+function setupPinchToZoom() {
+  const wrapper = document.getElementById('viewerScrollWrapper');
+  const target = document.getElementById('viewerZoomTarget');
+
+  wrapper.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      initialPinchDistance = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      initialZoomScale = zoomScale;
+    }
+  }, { passive: true });
+
+  wrapper.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && initialPinchDistance) {
+      e.preventDefault();
+      const currentDistance = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      zoomScale = Math.min(Math.max(initialZoomScale * (currentDistance / initialPinchDistance), 0.6), 4.0);
+      target.style.transform = `scale(${zoomScale})`;
+      target.style.width = `${100 * zoomScale}%`;
+    }
+  }, { passive: false });
+
+  wrapper.addEventListener('touchend', (e) => {
+    if (e.touches.length < 2) initialPinchDistance = null;
+  });
+}
+
+function resetZoom() {
+  zoomScale = 1;
+  const target = document.getElementById('viewerZoomTarget');
+  if (target) {
+    target.style.transform = 'scale(1)';
+    target.style.width = '100%';
+  }
+}
+
+// ==========================================
 // INITIALIZATION & NAVIGATION
 // ==========================================
 document.addEventListener('DOMContentLoaded', async () => {
@@ -86,8 +132,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderPlaylistManager();
   setupFileHandlers();
   setupExtensionAutocomplete();
+  setupPinchToZoom();
 
-  // Silent background sync on startup (NO POPUP!)
   if (localStorage.getItem('git_token')) {
     syncFromGit(false);
   }
@@ -153,7 +199,7 @@ async function processIncomingFile(file, autoOpen = false) {
     ext: ext,
     size: sizeStr,
     mime: file.type || 'application/octet-stream',
-    buffer: arrayBuffer, // Stored directly in IndexedDB without Base64 bloat!
+    buffer: arrayBuffer,
     folders: [],
     syncedToGit: false,
     createdAt: Date.now()
@@ -167,12 +213,12 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (Supports All Types & Large Files)
+// UNIVERSAL FILE VIEWER (PPTX Slides + Proper Excel Grid + PDF + Docs)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
   document.getElementById('viewerTitle').textContent = '*untitled.txt';
-  document.getElementById('viewerContent').classList.add('hidden');
+  document.getElementById('viewerScrollWrapper').classList.add('hidden');
   document.getElementById('editToggleBtn').classList.add('hidden');
   document.getElementById('editorArea').value = '';
   document.getElementById('editorArea').classList.remove('hidden');
@@ -184,9 +230,11 @@ async function openFileViewer(fileId) {
   const file = appState.files.find(f => f.id === fileId);
   if (!file) return;
   appState.activeFile = file;
+  resetZoom();
 
   const modal = document.getElementById('viewerModal');
   const title = document.getElementById('viewerTitle');
+  const wrapper = document.getElementById('viewerScrollWrapper');
   const viewer = document.getElementById('viewerContent');
   const editor = document.getElementById('editorArea');
   const editBtn = document.getElementById('editToggleBtn');
@@ -194,7 +242,7 @@ async function openFileViewer(fileId) {
 
   title.textContent = file.name;
   viewer.innerHTML = '<p style="padding:20px;">Opening file...</p>';
-  viewer.classList.remove('hidden');
+  wrapper.classList.remove('hidden');
   editor.classList.add('hidden');
   saveBtn.classList.add('hidden');
   modal.classList.remove('hidden');
@@ -202,7 +250,6 @@ async function openFileViewer(fileId) {
   if (EDITABLE_EXTS.includes(file.ext)) editBtn.classList.remove('hidden');
   else editBtn.classList.add('hidden');
 
-  // Always clone buffer (.slice(0)) so Worker never detaches the stored buffer!
   const clonedBuffer = file.buffer.slice(0);
   const blobUrl = URL.createObjectURL(new Blob([clonedBuffer], { type: file.mime }));
 
@@ -212,13 +259,54 @@ async function openFileViewer(fileId) {
       viewer.innerHTML = '';
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
-        const viewport = page.getViewport({ scale: 1.3 });
+        const viewport = page.getViewport({ scale: 1.4 });
         const canvas = document.createElement('canvas');
         canvas.width = viewport.width; canvas.height = viewport.height;
         canvas.style.width = '100%'; canvas.style.marginBottom = '10px';
         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
         viewer.appendChild(canvas);
       }
+    } else if (file.ext === 'pptx' || file.ext === 'odp') {
+      // Extract clean readable text from every Slide XML inside PPTX ZIP!
+      const zip = await JSZip.loadAsync(clonedBuffer);
+      const slideFiles = Object.keys(zip.files)
+        .filter(name => name.match(/^ppt\/slides\/slide\d+\.xml$/))
+        .sort((a, b) => {
+          const numA = parseInt(a.match(/slide(\d+)\.xml/)[1], 10);
+          const numB = parseInt(b.match(/slide(\d+)\.xml/)[1], 10);
+          return numA - numB;
+        });
+
+      if (!slideFiles.length) {
+        viewer.innerHTML = '<p>ఈ Presentation లో స్లైడ్స్ కనిపించలేదు.</p>';
+      } else {
+        let slidesHtml = '';
+        for (let i = 0; i < slideFiles.length; i++) {
+          const xmlText = await zip.files[slideFiles[i]].async('string');
+          const parser = new DOMParser();
+          const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+          const paragraphs = xmlDoc.getElementsByTagName('a:p');
+          let slideLines = [];
+          for (const p of paragraphs) {
+            const texts = p.getElementsByTagName('a:t');
+            let line = '';
+            for (const t of texts) line += t.textContent;
+            if (line.trim()) slideLines.push(line.trim());
+          }
+          slidesHtml += `
+            <div class="ppt-slide-card">
+              <div class="ppt-slide-badge">Slide ${i + 1} / ${slideFiles.length}</div>
+              <div class="ppt-slide-text">${escapeHtml(slideLines.join('\n') || '(Image / Graphic Slide)')}</div>
+            </div>
+          `;
+        }
+        viewer.innerHTML = slidesHtml;
+      }
+    } else if (file.ext === 'ppt') {
+      // Legacy binary .ppt readable text extraction
+      const raw = new TextDecoder('utf-16le', { fatal: false }).decode(clonedBuffer);
+      const matches = raw.match(/[\w\u0C00-\u0C7F ,.\-:;?!()]{4,}/g) || [];
+      viewer.innerHTML = `<div class="ppt-slide-card"><div class="ppt-slide-badge">PPT Content</div><div class="ppt-slide-text">${escapeHtml(matches.join('\n'))}</div></div>`;
     } else if (file.ext === 'docx') {
       const result = await mammoth.convertToHtml({ arrayBuffer: clonedBuffer });
       viewer.innerHTML = result.value || '<p>Empty Word Document</p>';
@@ -228,7 +316,8 @@ async function openFileViewer(fileId) {
       viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:sans-serif;">${escapeHtml(cleanText)}</pre>`;
     } else if (['xlsx', 'xls', 'csv', 'ods'].includes(file.ext)) {
       const workbook = XLSX.read(new Uint8Array(clonedBuffer), { type: 'array' });
-      viewer.innerHTML = XLSX.utils.sheet_to_html(workbook.Sheets[workbook.SheetNames[0]]);
+      appState.currentExcelWorkbook = workbook;
+      renderExcelSheet(0);
     } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico'].includes(file.ext)) {
       viewer.innerHTML = `<img src="${blobUrl}" style="max-width:100%; display:block; margin:auto;"/>`;
     } else if (['mp4', 'webm', 'mkv', 'mov'].includes(file.ext)) {
@@ -240,27 +329,65 @@ async function openFileViewer(fileId) {
     } else if (file.ext === 'html' || file.ext === 'htm') {
       viewer.innerHTML = `<iframe src="${blobUrl}" style="width:100%; height:80vh; border:none;"></iframe>`;
     } else {
-      // Universal Text / Code / Binary Inspector for PPT, ZIP, APK, L5X, PY, JSON, etc.
       const text = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
       viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
     }
   } catch (err) {
-    viewer.innerHTML = `<p style="color:red;">Preview Error: ${err.message}</p>`;
+    viewer.innerHTML = `<p style="color:red; padding:16px;">Preview Error: ${err.message}</p>`;
   }
 }
 
-function toggleEditMode() {
+// Render Excel in strict A, B, C... columns and 1, 2, 3... rows with Sheet Tabs
+function renderExcelSheet(sheetIndex) {
+  const wb = appState.currentExcelWorkbook;
+  if (!wb) return;
   const viewer = document.getElementById('viewerContent');
+  const sheetName = wb.SheetNames[sheetIndex];
+  const sheet = wb.Sheets[sheetName];
+
+  // Convert sheet to 2D array preserving every blank cell position!
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 1);
+
+  let tabsHtml = '';
+  if (wb.SheetNames.length > 1) {
+    tabsHtml = `<div class="excel-tabs">` +
+      wb.SheetNames.map((name, idx) => `<button class="excel-tab-btn ${idx === sheetIndex ? 'active' : ''}" onclick="renderExcelSheet(${idx})">${escapeHtml(name)}</button>`).join('') +
+      `</div>`;
+  }
+
+  let tableHtml = `<table class="excel-grid-table"><thead><tr><th>#</th>`;
+  for (let c = 0; c < maxCols; c++) {
+    tableHtml += `<th>${XLSX.utils.encode_col(c)}</th>`;
+  }
+  tableHtml += `</tr></thead><tbody>`;
+
+  for (let r = 0; r < rows.length; r++) {
+    tableHtml += `<tr><td class="row-num">${r + 1}</td>`;
+    for (let c = 0; c < maxCols; c++) {
+      const val = rows[r][c] !== undefined && rows[r][c] !== null ? String(rows[r][c]) : '';
+      tableHtml += `<td>${escapeHtml(val)}</td>`;
+    }
+    tableHtml += `</tr>`;
+  }
+  tableHtml += `</tbody></table>`;
+
+  viewer.style.padding = '0';
+  viewer.innerHTML = tabsHtml + tableHtml;
+}
+
+function toggleEditMode() {
+  const wrapper = document.getElementById('viewerScrollWrapper');
   const editor = document.getElementById('editorArea');
   const saveBtn = document.getElementById('saveLocalBtn');
 
   if (editor.classList.contains('hidden')) {
     editor.value = new TextDecoder().decode(appState.activeFile.buffer);
-    viewer.classList.add('hidden');
+    wrapper.classList.add('hidden');
     editor.classList.remove('hidden');
     saveBtn.classList.remove('hidden');
   } else {
-    viewer.classList.remove('hidden');
+    wrapper.classList.remove('hidden');
     editor.classList.add('hidden');
     saveBtn.classList.add('hidden');
   }
@@ -318,7 +445,7 @@ async function confirmCustomSave() {
 }
 
 // ==========================================
-// FILE CONVERTER (FIXED DETACHED BUFFER BUG!)
+// FILE CONVERTER
 // ==========================================
 document.getElementById('convertUploadInput').onchange = async (e) => {
   const file = e.target.files[0];
@@ -369,8 +496,6 @@ async function runOnlineStyleConversion() {
 
   const baseName = src.name.substring(0, src.name.lastIndexOf('.')) || src.name;
   const newFileName = `${baseName}.${targetExt}`;
-
-  // ALWAYS CLONE BUFFER (.slice(0)) BEFORE PASSING TO PDF.JS WORKER
   const workBuffer = src.buffer.slice(0);
 
   try {
@@ -380,6 +505,14 @@ async function runOnlineStyleConversion() {
     } else if (src.ext === 'docx') {
       const res = await mammoth.extractRawText({ arrayBuffer: workBuffer.slice(0) });
       extractedText = res.value;
+    } else if (src.ext === 'pptx') {
+      const zip = await JSZip.loadAsync(workBuffer.slice(0));
+      const slideFiles = Object.keys(zip.files).filter(n => n.match(/^ppt\/slides\/slide\d+\.xml$/)).sort();
+      for (const s of slideFiles) {
+        const xml = await zip.files[s].async('string');
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        extractedText += [...doc.getElementsByTagName('a:t')].map(t => t.textContent).join(' ') + '\n\n';
+      }
     } else if (['xlsx', 'xls', 'csv'].includes(src.ext)) {
       const wb = XLSX.read(new Uint8Array(workBuffer.slice(0)), { type: 'array' });
       extractedText = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
@@ -486,7 +619,7 @@ async function saveBlobToFileManager(blob, fileName) {
 }
 
 // ==========================================
-// PLAYLISTS (CREATE & DELETE) + PIN-LOCKED GIT SYNC
+// PLAYLISTS & PIN-LOCKED GIT SYNC
 // ==========================================
 function createNewFolder(fromModal = false) {
   const name = prompt('కొత్త Playlist Folder పేరు:');
@@ -503,7 +636,6 @@ async function deletePlaylistFolder(folderName) {
   if (!confirm(`"${folderName}" Playlist ఫోల్డర్‌ను డిలీట్ చేయాలా?`)) return;
   appState.folders = appState.folders.filter(f => f !== folderName);
   localStorage.setItem('dox_folders', JSON.stringify(appState.folders));
-  
   for (const file of appState.files) {
     if (file.folders.includes(folderName)) {
       file.folders = file.folders.filter(f => f !== folderName);
@@ -558,12 +690,10 @@ async function toggleFileInFolder(fileId, folderName) {
   syncMetadataToGit();
 }
 
-// PIN Gate before showing Git Token
 function openGitAuthGate() {
   const savedPin = localStorage.getItem('dox_sec_key');
-  if (!savedPin) {
-    openGitModal(true);
-  } else {
+  if (!savedPin) openGitModal(true);
+  else {
     document.getElementById('unlockPinInput').value = '';
     document.getElementById('pinGateModal').classList.remove('hidden');
   }
@@ -592,7 +722,6 @@ function openGitModal(unlocked = false) {
 }
 
 function closeGitModal() {
-  // Clear input values from DOM when closing so they remain hidden!
   document.getElementById('gitToken').value = '';
   document.getElementById('securityKey').value = '';
   document.getElementById('gitModal').classList.add('hidden');
@@ -681,7 +810,6 @@ async function syncMetadataToGit() {
   });
 }
 
-// Silent Sync (showAlert = false on app launch, true when user taps Manual Sync)
 async function syncFromGit(showAlert = false) {
   const { user, repo, token } = getGitConfig();
   if (!token) return;
@@ -732,7 +860,7 @@ async function shareFile(fileId) {
   if (navigator.canShare && navigator.canShare({ files: [shareableFile] })) {
     await navigator.share({ title: file.name, files: [shareableFile] });
   } else {
-    alert('ఈ బ్రౌజర్‌లో షేర్ సపోర్ట్ లేదు. APK లో వాడండి.');
+    alert('ఈ బ్రౌజర్‌లో షేర్ సపోర్ట్ లేదు.');
   }
 }
 
@@ -789,7 +917,10 @@ function toggleFileMenu(e, id) {
 }
 
 function closePlaylistModal() { document.getElementById('playlistModal').classList.add('hidden'); }
-function closeViewer() { document.getElementById('viewerModal').classList.add('hidden'); }
+function closeViewer() {
+  document.getElementById('viewerContent').style.padding = '14px';
+  document.getElementById('viewerModal').classList.add('hidden');
+}
 function setSyncDot(state) { document.getElementById('syncIndicator').className = 'sync-dot ' + state; }
 function getGitConfig() { return { user: localStorage.getItem('git_user'), repo: localStorage.getItem('git_repo'), token: localStorage.getItem('git_token') }; }
 
