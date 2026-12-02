@@ -2,13 +2,13 @@
 <html lang="te">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dox - Universal Reader, Editor & Converter</title>
-  <link rel="icon" type="image/png" href="logo.png" />
-  <link rel="apple-touch-icon" href="logo.png" />
-  <link rel="manifest" href="manifest.json" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dox</title>
+  <link rel="icon" type="image/png" href="logo.png?v=3" />
+  <link rel="apple-touch-icon" href="logo.png?v=3" />
+  <link rel="manifest" href="manifest.json?v=3" />
   <link rel="stylesheet" href="style.css" />
-  <!-- External Engines for PDF, DOCX, XLSX, Markdown -->
+  <!-- Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -17,62 +17,49 @@
 </head>
 <body>
 
-  <!-- Top Header -->
+  <!-- Minimal Top Header -->
   <header class="app-header">
     <div class="logo-area">
-      <img src="logo.png" alt="Dox Logo" style="width:32px; height:32px; border-radius:8px; object-fit:cover;" />
+      <img src="logo.png?v=3" alt="Dox" class="header-logo" />
       <h1>Dox</h1>
+      <span id="syncIndicator" class="sync-dot" title="Sync Status"></span>
     </div>
-    <div class="header-actions">
-      <button id="createNewNoteBtn" class="btn-secondary" onclick="openBlankEditor()">+ New</button>
-      <button id="openFileBtn" class="btn-primary">+ Open File</button>
-      <input type="file" id="fileInput" hidden multiple />
-      
-      <!-- Top 3 Dots Menu: Git Token, Security Key, Sync -->
-      <div class="dropdown">
-        <button id="topMenuBtn" class="icon-btn" title="Settings & Sync">⋮</button>
-        <div id="topMenuDropdown" class="dropdown-content">
-          <button onclick="openGitModal()">🔑 Git Token & Security Key</button>
-          <button onclick="syncFromGit()">🔄 Sync Now (Git Pull)</button>
-          <button onclick="createNewFolder()">📁 + Create Playlist Folder</button>
-        </div>
+    <div class="dropdown">
+      <button id="topMenuBtn" class="icon-btn">⋮</button>
+      <div id="topMenuDropdown" class="dropdown-content">
+        <button onclick="openGitAuthGate()">🔑 Git Token & PIN Settings</button>
+        <button onclick="syncFromGit(true)">🔄 Manual Sync Now</button>
       </div>
     </div>
   </header>
 
-  <!-- Main Tabs: My Files vs Online-Convert Style Converter -->
-  <nav class="mode-tabs">
-    <button id="tabFilesBtn" class="tab-btn active" onclick="switchMainTab('files')">📂 My Files & Playlists</button>
-    <button id="tabConvertBtn" class="tab-btn" onclick="switchMainTab('convert')">🔄 File Converter (From → To)</button>
-  </nav>
+  <!-- VIEW 1: MY FILES -->
+  <main id="viewFiles" class="main-content">
+    <div class="folders-bar" id="foldersBar"></div>
+    <div class="file-list-container" id="fileListContainer"></div>
+  </main>
 
-  <!-- SECTION 1: FILES & PLAYLISTS -->
-  <div id="filesSection">
-    <section class="folders-bar" id="foldersBar">
-      <button class="folder-chip active" onclick="selectFolder('ALL')">All Files</button>
-    </section>
-    <main class="file-list-container" id="fileListContainer"></main>
-  </div>
-
-  <!-- SECTION 2: ONLINE-CONVERT.COM STYLE CONVERTER -->
-  <div id="convertSection" class="hidden">
+  <!-- VIEW 2: ONLINE-CONVERT STYLE CONVERTER -->
+  <section id="viewConvert" class="main-content hidden">
     <div class="converter-hero">
-      <h2>Universal File Converter</h2>
-      <p>Convert files from one format into another easily:</p>
-
+      <h2>File Converter</h2>
+      <p>Select source and target formats:</p>
       <div class="convert-selector-row">
-        <span class="convert-label">Convert</span>
         <select id="fromFormatSelect" class="convert-dropdown">
-          <option value="AUTO">Auto / Any...</option>
+          <option value="AUTO">Auto / Any</option>
           <option value="pdf">PDF</option>
           <option value="docx">DOCX</option>
           <option value="doc">DOC</option>
           <option value="xlsx">XLSX</option>
+          <option value="xls">XLS</option>
           <option value="csv">CSV</option>
           <option value="txt">TXT</option>
           <option value="json">JSON</option>
+          <option value="xml">XML</option>
           <option value="html">HTML</option>
           <option value="md">MD</option>
+          <option value="js">JS</option>
+          <option value="py">PY</option>
           <option value="png">PNG</option>
           <option value="jpg">JPG</option>
           <option value="webp">WEBP</option>
@@ -99,32 +86,63 @@
       <div class="upload-dropzone" onclick="document.getElementById('convertUploadInput').click()">
         <input type="file" id="convertUploadInput" hidden />
         <div class="upload-icon">📤</div>
-        <h3 id="uploadedFileName">Tap to Upload File</h3>
-        <p id="uploadedFileInfo">PDF, Word, Excel, Images, Text, Code...</p>
+        <h3 id="uploadedFileName">Tap to Upload Any File</h3>
+        <p id="uploadedFileInfo">PDF, Word, Excel, Images, Code, Text...</p>
       </div>
 
-      <div class="existing-picker">
-        <label>లేదా Dox లో ఉన్న ఫైల్ ఎంచుకోండి:</label>
-        <select id="existingDoxFileSelect" class="styled-select" onchange="selectExistingFileForConvert()">
-          <option value="">-- Select from Dox Files --</option>
-        </select>
-      </div>
+      <select id="existingDoxFileSelect" class="styled-select" onchange="selectExistingFileForConvert()">
+        <option value="">-- Or select from Dox Files --</option>
+      </select>
 
-      <button id="startConvertBtn" class="btn-convert-action" onclick="runOnlineStyleConversion()">
-        ⚡ Convert Now
-      </button>
+      <button id="startConvertBtn" class="btn-convert-action" onclick="runOnlineStyleConversion()">⚡ Convert Now</button>
 
       <div id="convertResultBox" class="result-box hidden">
-        <p id="convertSuccessMsg">✅ Conversion Complete!</p>
+        <p id="convertSuccessMsg">✅ Ready!</p>
         <div class="result-actions">
-          <button id="downloadConvertedBtn" class="btn-success">⬇️ Download / Save to File Manager</button>
-          <button id="openConvertedBtn" class="btn-secondary">👁️ Open in Dox</button>
+          <button id="downloadConvertedBtn" class="btn-success">⬇️ Save to File Manager</button>
+          <button id="openConvertedBtn" class="btn-secondary">👁️ View</button>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- File Reader & Editor Modal -->
+  <!-- VIEW 3: PLAYLISTS MANAGER (Create & Delete Folders) -->
+  <section id="viewPlaylists" class="main-content hidden">
+    <div class="section-header-row">
+      <h3>📁 My Playlist Folders</h3>
+      <button class="btn-primary" onclick="createNewFolder()">+ New Folder</button>
+    </div>
+    <div id="playlistManagerList" class="file-list-container"></div>
+  </section>
+
+  <!-- Hidden File Picker for Bottom Bar "Open" -->
+  <input type="file" id="fileInput" hidden multiple />
+
+  <!-- BOTTOM NAVIGATION BAR (Ordered & Clean Icons) -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" id="navFiles" onclick="switchView('files')">
+      <span class="nav-icon">📂</span>
+      <span class="nav-label">Files</span>
+    </button>
+    <button class="nav-item" id="navOpen" onclick="document.getElementById('fileInput').click()">
+      <span class="nav-icon">➕</span>
+      <span class="nav-label">Open</span>
+    </button>
+    <button class="nav-item" id="navNew" onclick="openBlankEditor()">
+      <span class="nav-icon">📝</span>
+      <span class="nav-label">New</span>
+    </button>
+    <button class="nav-item" id="navConvert" onclick="switchView('convert')">
+      <span class="nav-icon">🔄</span>
+      <span class="nav-label">Convert</span>
+    </button>
+    <button class="nav-item" id="navPlaylists" onclick="switchView('playlists')">
+      <span class="nav-icon">📁</span>
+      <span class="nav-label">Playlists</span>
+    </button>
+  </nav>
+
+  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL -->
   <div id="viewerModal" class="modal hidden">
     <div class="modal-header">
       <h3 id="viewerTitle">filename</h3>
@@ -135,26 +153,22 @@
       </div>
     </div>
     <div id="viewerContent" class="viewer-body"></div>
-    <textarea id="editorArea" class="editor-textarea hidden" placeholder="ఇక్కడ కోడ్ లేదా టెక్స్ట్ రాయండి..."></textarea>
+    <textarea id="editorArea" class="editor-textarea hidden" placeholder="ఇక్కడ రాయండి..."></textarea>
   </div>
 
-  <!-- Custom Save As Modal (File Name + Custom Extension Autocomplete) -->
+  <!-- CUSTOM SAVE DIALOG (Name + Custom Extension Autocomplete) -->
   <div id="customSaveModal" class="modal hidden">
     <div class="save-dialog-box">
-      <div class="save-dialog-header">
-        <span>💾 Save File to File Manager</span>
-      </div>
-
+      <div class="save-dialog-header">💾 Save File to File Manager</div>
       <div class="save-input-row">
-        <label>File Name:</label>
-        <input type="text" id="saveBaseNameInput" placeholder="abcd" autocomplete="off" />
+        <label>Name:</label>
+        <input type="text" id="saveBaseNameInput" placeholder="file" autocomplete="off" />
         <span class="dot-sep">.</span>
         <div class="ext-autocomplete-wrapper">
-          <input type="text" id="saveExtInput" placeholder="html" autocomplete="off" />
+          <input type="text" id="saveExtInput" placeholder="txt" autocomplete="off" />
           <div id="extSuggestionsList" class="ext-suggestions hidden"></div>
         </div>
       </div>
-
       <div class="save-dialog-actions">
         <button class="btn-text-cancel" onclick="closeCustomSaveModal()">CANCEL</button>
         <button class="btn-text-save" onclick="confirmCustomSave()">SAVE</button>
@@ -162,26 +176,39 @@
     </div>
   </div>
 
-  <!-- GitHub Settings Modal -->
+  <!-- PIN UNLOCK GATE FOR GIT SETTINGS -->
+  <div id="pinGateModal" class="modal hidden">
+    <div class="modal-box">
+      <h3>🔒 Enter Security PIN</h3>
+      <p style="font-size:13px; color:#94a3b8;">Git Token వివరాలు చూడటానికి మీ PIN ఎంటర్ చేయండి:</p>
+      <input type="password" id="unlockPinInput" placeholder="Enter PIN" maxlength="10" />
+      <div class="modal-actions">
+        <button class="btn-primary" onclick="verifyPinAndOpenGit()">Unlock</button>
+        <button class="btn-secondary" onclick="closePinGate()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GIT STORAGE & PIN SETUP MODAL -->
   <div id="gitModal" class="modal hidden">
     <div class="modal-box">
-      <h3>Git Storage & Security Setup</h3>
+      <h3>🔑 Git Storage & PIN Setup</h3>
       <label>GitHub Username:</label>
-      <input type="text" id="gitUser" placeholder="ఉదా: sadanandam-dev" />
+      <input type="text" id="gitUser" placeholder="bala11krishna" />
       <label>Repository Name:</label>
-      <input type="text" id="gitRepo" placeholder="ఉదా: Dox" />
+      <input type="text" id="gitRepo" placeholder="Dox" />
       <label>Git Personal Access Token (PAT):</label>
       <input type="password" id="gitToken" placeholder="ghp_xxxxxxxxxxxx" />
-      <label>Security Key (Passcode):</label>
-      <input type="password" id="securityKey" placeholder="మీ సీక్రెట్ కీ ఇవ్వండి" />
+      <label>Set Security PIN (Required to view later):</label>
+      <input type="password" id="securityKey" placeholder="ఉదా: 1234" />
       <div class="modal-actions">
-        <button class="btn-primary" onclick="saveGitSettings()">Save & Sync</button>
+        <button class="btn-primary" onclick="saveGitSettings()">Save & Hide</button>
         <button class="btn-secondary" onclick="closeGitModal()">Cancel</button>
       </div>
     </div>
   </div>
 
-  <!-- Add to Playlist Folder Modal -->
+  <!-- ADD FILE TO PLAYLIST MODAL -->
   <div id="playlistModal" class="modal hidden">
     <div class="modal-box">
       <h3>Add to Playlist Folder</h3>
