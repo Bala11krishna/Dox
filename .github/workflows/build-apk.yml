@@ -13,10 +13,13 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - name: Compile & Sign Dox APK Directly
+      - name: Install Android SDK Tools & Build APK
         run: |
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          PLATFORM=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -n 1)/android.jar
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
 
           mkdir -p app/src/com/bala/dox app/res/drawable app/res/values app/out/compiled app/out/dex
           curl -sL "https://bala11krishna.github.io/Dox/logo.png" -o app/res/drawable/app_logo.png
@@ -139,14 +142,14 @@ jobs:
             '  }' \
             '}' > app/src/com/bala/dox/MainActivity.java
 
-          $BUILD_TOOLS/aapt2 compile --dir app/res -o app/out/compiled/res.zip
-          $BUILD_TOOLS/aapt2 link -o app/out/unsigned.apk -I "$PLATFORM" --manifest app/AndroidManifest.xml --java app/src app/out/compiled/res.zip
+          "$BUILD_TOOLS/aapt2" compile --dir app/res -o app/out/compiled/res.zip
+          "$BUILD_TOOLS/aapt2" link -o app/out/unsigned.apk -I "$PLATFORM" --manifest app/AndroidManifest.xml --java app/src app/out/compiled/res.zip
           javac -source 11 -target 11 -cp "$PLATFORM" -d app/out/dex $(find app/src -name "*.java")
-          $BUILD_TOOLS/d8 --lib "$PLATFORM" --output app/out/dex $(find app/out/dex -name "*.class")
-          cd app/out/dex && zip -j ../unsigned.apk classes.dex && cd ../../..
-          $BUILD_TOOLS/zipalign -f 4 app/out/unsigned.apk app/out/aligned.apk
+          java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --lib "$PLATFORM" --output app/out/dex $(find app/out/dex -name "*.class")
+          (cd app/out/dex && zip -j ../unsigned.apk classes.dex)
+          "$BUILD_TOOLS/zipalign" -f 4 app/out/unsigned.apk app/out/aligned.apk
           keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
-          $BUILD_TOOLS/apksigner sign --ks dox.keystore --ks-pass pass:123456 --key-pass pass:123456 --out Dox-Signed.apk app/out/aligned.apk
+          java -jar "$BUILD_TOOLS/lib/apksigner.jar" sign --ks dox.keystore --ks-pass pass:123456 --key-pass pass:123456 --out Dox-Signed.apk app/out/aligned.apk
 
       - uses: actions/upload-artifact@v4
         with:
