@@ -11,136 +11,147 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK Tools & Build APK
+      - name: Build & Sign Dox APK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          set -e
+          SDK_DIR="$HOME/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          curl -sL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o cmdtools.zip
+          unzip -q cmdtools.zip -d "$SDK_DIR/cmdline-tools"
+          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
 
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_DIR" "platforms;android-34" "build-tools;34.0.0"
+
+          BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
+          PLATFORM="$SDK_DIR/platforms/android-34/android.jar"
 
           mkdir -p app/src/com/bala/dox app/res/drawable app/res/values app/out/compiled app/out/dex
           curl -sL "https://bala11krishna.github.io/Dox/logo.png" -o app/res/drawable/app_logo.png
 
-          printf '%s\n' \
-            '<?xml version="1.0" encoding="utf-8"?>' \
-            '<resources>' \
-            '  <style name="AppTheme" parent="android:Theme.Material.NoActionBar">' \
-            '    <item name="android:statusBarColor">#0f172a</item>' \
-            '    <item name="android:navigationBarColor">#0f172a</item>' \
-            '  </style>' \
-            '</resources>' > app/res/values/styles.xml
+          python3 -c '
+          open("app/res/values/styles.xml", "w").write("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:statusBarColor">#0f172a</item>
+                  <item name="android:navigationBarColor">#0f172a</item>
+              </style>
+          </resources>""")
 
-          printf '%s\n' \
-            '<?xml version="1.0" encoding="utf-8"?>' \
-            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bala.dox" android:versionCode="1" android:versionName="1.0">' \
-            '  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />' \
-            '  <uses-permission android:name="android.permission.INTERNET" />' \
-            '  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />' \
-            '  <application android:label="Dox" android:icon="@drawable/app_logo" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">' \
-            '    <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">' \
-            '      <intent-filter>' \
-            '        <action android:name="android.intent.action.MAIN" />' \
-            '        <category android:name="android.intent.category.LAUNCHER" />' \
-            '      </intent-filter>' \
-            '      <intent-filter>' \
-            '        <action android:name="android.intent.action.VIEW" />' \
-            '        <action android:name="android.intent.action.SEND" />' \
-            '        <category android:name="android.intent.category.DEFAULT" />' \
-            '        <category android:name="android.intent.category.BROWSABLE" />' \
-            '        <data android:scheme="file" />' \
-            '        <data android:scheme="content" />' \
-            '        <data android:mimeType="*/*" />' \
-            '      </intent-filter>' \
-            '    </activity>' \
-            '  </application>' \
-            '</manifest>' > app/AndroidManifest.xml
+          open("app/AndroidManifest.xml", "w").write("""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bala.dox" android:versionCode="1" android:versionName="1.0">
+              <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <application android:label="Dox" android:icon="@drawable/app_logo" android:theme="@style/AppTheme" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <action android:name="android.intent.action.SEND" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="file" />
+                          <data android:scheme="content" />
+                          <data android:mimeType="*/*" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>""")
 
-          printf '%s\n' \
-            'package com.bala.dox;' \
-            'import android.app.Activity;' \
-            'import android.content.Intent;' \
-            'import android.database.Cursor;' \
-            'import android.net.Uri;' \
-            'import android.os.Bundle;' \
-            'import android.provider.OpenableColumns;' \
-            'import android.util.Base64;' \
-            'import android.webkit.*;' \
-            'import java.io.*;' \
-            'public class MainActivity extends Activity {' \
-            '  private WebView webView;' \
-            '  private ValueCallback<Uri[]> filePathCallback;' \
-            '  private Uri pendingUri = null;' \
-            '  @Override protected void onCreate(Bundle savedInstanceState) {' \
-            '    super.onCreate(savedInstanceState);' \
-            '    webView = new WebView(this);' \
-            '    setContentView(webView);' \
-            '    WebSettings s = webView.getSettings();' \
-            '    s.setJavaScriptEnabled(true);' \
-            '    s.setDomStorageEnabled(true);' \
-            '    s.setAllowFileAccess(true);' \
-            '    s.setAllowContentAccess(true);' \
-            '    s.setDatabaseEnabled(true);' \
-            '    webView.setWebChromeClient(new WebChromeClient() {' \
-            '      @Override public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {' \
-            '        filePathCallback = cb;' \
-            '        startActivityForResult(params.createIntent(), 100);' \
-            '        return true;' \
-            '      }' \
-            '    });' \
-            '    webView.setWebViewClient(new WebViewClient() {' \
-            '      @Override public void onPageFinished(WebView view, String url) {' \
-            '        if (pendingUri != null) { injectUriToDox(pendingUri); pendingUri = null; }' \
-            '      }' \
-            '    });' \
-            '    handleIncomingIntent(getIntent());' \
-            '    webView.loadUrl("https://bala11krishna.github.io/Dox/index.html");' \
-            '  }' \
-            '  @Override protected void onNewIntent(Intent intent) {' \
-            '    super.onNewIntent(intent);' \
-            '    handleIncomingIntent(intent);' \
-            '    if (pendingUri != null) { injectUriToDox(pendingUri); pendingUri = null; }' \
-            '  }' \
-            '  private void handleIncomingIntent(Intent intent) {' \
-            '    if (intent == null) return;' \
-            '    if (Intent.ACTION_VIEW.equals(intent.getAction())) pendingUri = intent.getData();' \
-            '    else if (Intent.ACTION_SEND.equals(intent.getAction())) pendingUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);' \
-            '  }' \
-            '  private void injectUriToDox(Uri uri) {' \
-            '    try {' \
-            '      String name = "shared_file";' \
-            '      Cursor c = getContentResolver().query(uri, null, null, null, null);' \
-            '      if (c != null && c.moveToFirst()) {' \
-            '        int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);' \
-            '        if (idx >= 0) name = c.getString(idx);' \
-            '        c.close();' \
-            '      }' \
-            '      String mime = getContentResolver().getType(uri);' \
-            '      if (mime == null) mime = "application/octet-stream";' \
-            '      InputStream is = getContentResolver().openInputStream(uri);' \
-            '      ByteArrayOutputStream baos = new ByteArrayOutputStream();' \
-            '      byte[] buf = new byte[8192]; int n;' \
-            '      while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);' \
-            '      is.close();' \
-            '      String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);' \
-            '      String safeName = name.replace("\x27", "\\\x27");' \
-            '      String js = "(async function(){ const r=await fetch(\x27data:" + mime + ";base64," + b64 + "\x27); const b=await r.blob(); const f=new File([b],\x27" + safeName + "\x27,{type:\x27" + mime + "\x27}); if(typeof processIncomingFile===\x27function\x27) processIncomingFile(f,true); })();";' \
-            '      webView.evaluateJavascript(js, null);' \
-            '    } catch (Exception e) { e.printStackTrace(); }' \
-            '  }' \
-            '  @Override protected void onActivityResult(int req, int res, Intent data) {' \
-            '    if (req == 100 && filePathCallback != null) {' \
-            '      Uri[] results = (res == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;' \
-            '      filePathCallback.onReceiveValue(results);' \
-            '      filePathCallback = null;' \
-            '    }' \
-            '  }' \
-            '  @Override public void onBackPressed() {' \
-            '    if (webView.canGoBack()) webView.goBack(); else super.onBackPressed();' \
-            '  }' \
-            '}' > app/src/com/bala/dox/MainActivity.java
+          open("app/src/com/bala/dox/MainActivity.java", "w").write("""package com.bala.dox;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.OpenableColumns;
+          import android.util.Base64;
+          import android.webkit.*;
+          import java.io.*;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private ValueCallback<Uri[]> filePathCallback;
+              private Uri pendingUri = null;
+
+              @Override protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  webView = new WebView(this);
+                  setContentView(webView);
+                  WebSettings s = webView.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowContentAccess(true);
+                  s.setDatabaseEnabled(true);
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                          filePathCallback = cb;
+                          startActivityForResult(params.createIntent(), 100);
+                          return true;
+                      }
+                  });
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override public void onPageFinished(WebView view, String url) {
+                          if (pendingUri != null) { injectUriToDox(pendingUri); pendingUri = null; }
+                      }
+                  });
+                  handleIncomingIntent(getIntent());
+                  webView.loadUrl("https://bala11krishna.github.io/Dox/index.html");
+              }
+
+              @Override protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  handleIncomingIntent(intent);
+                  if (pendingUri != null) { injectUriToDox(pendingUri); pendingUri = null; }
+              }
+
+              private void handleIncomingIntent(Intent intent) {
+                  if (intent == null) return;
+                  if (Intent.ACTION_VIEW.equals(intent.getAction())) pendingUri = intent.getData();
+                  else if (Intent.ACTION_SEND.equals(intent.getAction())) pendingUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+              }
+
+              private void injectUriToDox(Uri uri) {
+                  try {
+                      String name = "shared_file";
+                      Cursor c = getContentResolver().query(uri, null, null, null, null);
+                      if (c != null && c.moveToFirst()) {
+                          int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                          if (idx >= 0) name = c.getString(idx);
+                          c.close();
+                      }
+                      String mime = getContentResolver().getType(uri);
+                      if (mime == null) mime = "application/octet-stream";
+                      InputStream is = getContentResolver().openInputStream(uri);
+                      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192]; int n;
+                      while ((n = is.read(buf)) > 0) baos.write(buf, 0, n);
+                      is.close();
+                      String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                      String safeName = name.replace("\x27", "\\\\\x27");
+                      String js = "(async function(){ const r=await fetch(\x27data:" + mime + ";base64," + b64 + "\x27); const b=await r.blob(); const f=new File([b],\x27" + safeName + "\x27,{type:\x27" + mime + "\x27}); if(typeof processIncomingFile===\x27function\x27) processIncomingFile(f,true); })();";
+                      webView.evaluateJavascript(js, null);
+                  } catch (Exception e) { e.printStackTrace(); }
+              }
+
+              @Override protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 100 && filePathCallback != null) {
+                      Uri[] results = (res == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;
+                      filePathCallback.onReceiveValue(results);
+                      filePathCallback = null;
+                  }
+              }
+
+              @Override public void onBackPressed() {
+                  if (webView.canGoBack()) webView.goBack(); else super.onBackPressed();
+              }
+          }""")
+          '
 
           "$BUILD_TOOLS/aapt2" compile --dir app/res -o app/out/compiled/res.zip
           "$BUILD_TOOLS/aapt2" link -o app/out/unsigned.apk -I "$PLATFORM" --manifest app/AndroidManifest.xml --java app/src app/out/compiled/res.zip
