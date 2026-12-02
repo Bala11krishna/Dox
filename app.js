@@ -1,5 +1,10 @@
+// Configure PDF.js Worker properly so large PDFs never fail
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
 let appState = {
-  files: JSON.parse(localStorage.getItem('dox_files') || '[]'),
+  files: [],
   folders: JSON.parse(localStorage.getItem('dox_folders') || '["Favorites", "Work", "Study"]'),
   currentFolder: 'ALL',
   activeFile: null,
@@ -10,34 +15,104 @@ let appState = {
   lastConvertedId: null
 };
 
-const EDITABLE_EXTS = ['txt', 'js', 'html', 'htm', 'css', 'json', 'md', 'csv', 'py', 'xml', 'log', 'ini', 'sql', 'ts', 'php', 'java', 'c', 'cpp'];
+const EDITABLE_EXTS = ['txt', 'js', 'html', 'htm', 'css', 'json', 'md', 'csv', 'py', 'xml', 'log', 'ini', 'sql', 'ts', 'php', 'java', 'c', 'cpp', 'sh', 'bat', 'yaml'];
 
 const ALL_EXTENSIONS = [
-  'html', 'htm', 'htmls', 'htaccess', 'htc', 'http', 'https', 'htx',
-  'js', 'jsx', 'ts', 'tsx', 'json', 'css', 'scss', 'xml', 'yaml', 'yml',
-  'txt', 'md', 'csv', 'tsv', 'log', 'ini', 'env', 'cfg', 'conf',
-  'py', 'java', 'c', 'cpp', 'h', 'cs', 'php', 'rb', 'go', 'rs', 'swift', 'kt',
-  'sql', 'db', 'sh', 'bat', 'ps1', 'svg', 'doc', 'rtf', 'tex', 'l5x'
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf',
+  'txt', 'md', 'csv', 'tsv', 'log', 'ini', 'env', 'cfg', 'conf', 'tex',
+  'html', 'htm', 'htmls', 'htaccess', 'css', 'scss', 'js', 'jsx', 'ts', 'tsx', 'json', 'xml', 'yaml', 'yml',
+  'py', 'java', 'c', 'cpp', 'h', 'cs', 'php', 'rb', 'go', 'rs', 'swift', 'kt', 'sql', 'db', 'sh', 'bat',
+  'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico',
+  'mp3', 'wav', 'ogg', 'mp4', 'webm', 'mkv', 'zip', 'rar', '7z', 'apk', 'l5x'
 ];
 
-document.addEventListener('DOMContentLoaded', () => {
-  renderFolders();
-  renderFiles();
-  setupFileHandlers();
-  setupExtensionAutocomplete();
-  if (localStorage.getItem('git_token')) syncFromGit();
-});
+// ==========================================
+// INDEXED-DB STORAGE (Supports 50MB+ Files!)
+// ==========================================
+const DB_NAME = 'DoxLargeStorageDB';
+const STORE_NAME = 'files';
 
-// Switch Tabs
-function switchMainTab(tab) {
-  document.getElementById('tabFilesBtn').classList.toggle('active', tab === 'files');
-  document.getElementById('tabConvertBtn').classList.toggle('active', tab === 'convert');
-  document.getElementById('filesSection').classList.toggle('hidden', tab !== 'files');
-  document.getElementById('convertSection').classList.toggle('hidden', tab !== 'convert');
-  if (tab === 'convert') populateExistingFileDropdown();
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
 }
 
-// Top 3 Dots Menu
+async function dbSaveFile(fileObj) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(fileObj);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function dbGetAllFiles() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).getAll();
+    req.onsuccess = () => resolve(req.result.sort((a, b) => b.createdAt - a.createdAt));
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbDeleteFile(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+// ==========================================
+// INITIALIZATION & NAVIGATION
+// ==========================================
+document.addEventListener('DOMContentLoaded', async () => {
+  appState.files = await dbGetAllFiles();
+  renderFolders();
+  renderFiles();
+  renderPlaylistManager();
+  setupFileHandlers();
+  setupExtensionAutocomplete();
+
+  // Silent background sync on startup (NO POPUP!)
+  if (localStorage.getItem('git_token')) {
+    syncFromGit(false);
+  }
+});
+
+function switchView(viewName) {
+  ['viewFiles', 'viewConvert', 'viewPlaylists'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  ['navFiles', 'navConvert', 'navPlaylists'].forEach(id => document.getElementById(id).classList.remove('active'));
+
+  if (viewName === 'files') {
+    document.getElementById('viewFiles').classList.remove('hidden');
+    document.getElementById('navFiles').classList.add('active');
+    renderFolders();
+    renderFiles();
+  } else if (viewName === 'convert') {
+    document.getElementById('viewConvert').classList.remove('hidden');
+    document.getElementById('navConvert').classList.add('active');
+    populateExistingFileDropdown();
+  } else if (viewName === 'playlists') {
+    document.getElementById('viewPlaylists').classList.remove('hidden');
+    document.getElementById('navPlaylists').classList.add('active');
+    renderPlaylistManager();
+  }
+}
+
 document.getElementById('topMenuBtn').onclick = (e) => {
   e.stopPropagation();
   document.getElementById('topMenuDropdown').classList.toggle('show');
@@ -46,15 +121,13 @@ window.onclick = () => {
   document.querySelectorAll('.dropdown-content').forEach(d => d.classList.remove('show'));
 };
 
-// Open File Input
-document.getElementById('openFileBtn').onclick = () => document.getElementById('fileInput').click();
 document.getElementById('fileInput').onchange = async (e) => {
   for (const file of e.target.files) {
-    await processIncomingFile(file);
+    await processIncomingFile(file, e.target.files.length === 1);
   }
+  e.target.value = '';
 };
 
-// Handle OS "Open With Dox"
 function setupFileHandlers() {
   if ('launchQueue' in window) {
     window.launchQueue.setConsumer(async (launchParams) => {
@@ -67,34 +140,34 @@ function setupFileHandlers() {
   }
 }
 
-function processIncomingFile(file, autoOpen = false) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64Data = reader.result.split(',')[1];
-      const fileObj = {
-        id: Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-        name: file.name,
-        ext: file.name.split('.').pop().toLowerCase(),
-        size: (file.size / 1024).toFixed(1) + ' KB',
-        mime: file.type || 'application/octet-stream',
-        contentBase64: base64Data,
-        folders: [],
-        syncedToGit: false,
-        updatedAt: new Date().toISOString()
-      };
-      appState.files.unshift(fileObj);
-      saveLocalState();
-      renderFiles();
-      if (autoOpen) openFileViewer(fileObj.id);
-      resolve(fileObj);
-    };
-    reader.readAsDataURL(file);
-  });
+async function processIncomingFile(file, autoOpen = false) {
+  const arrayBuffer = await file.arrayBuffer();
+  const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : 'txt';
+  const sizeStr = file.size > 1024 * 1024
+    ? (file.size / (1024 * 1024)).toFixed(2) + ' MB'
+    : (file.size / 1024).toFixed(1) + ' KB';
+
+  const fileObj = {
+    id: Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+    name: file.name,
+    ext: ext,
+    size: sizeStr,
+    mime: file.type || 'application/octet-stream',
+    buffer: arrayBuffer, // Stored directly in IndexedDB without Base64 bloat!
+    folders: [],
+    syncedToGit: false,
+    createdAt: Date.now()
+  };
+
+  await dbSaveFile(fileObj);
+  appState.files = await dbGetAllFiles();
+  renderFiles();
+  if (autoOpen) openFileViewer(fileObj.id);
+  return fileObj;
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER & EDITOR
+// UNIVERSAL FILE VIEWER (Supports All Types & Large Files)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -120,7 +193,7 @@ async function openFileViewer(fileId) {
   const saveBtn = document.getElementById('saveLocalBtn');
 
   title.textContent = file.name;
-  viewer.innerHTML = '<p>Loading...</p>';
+  viewer.innerHTML = '<p style="padding:20px;">Opening file...</p>';
   viewer.classList.remove('hidden');
   editor.classList.add('hidden');
   saveBtn.classList.add('hidden');
@@ -129,15 +202,17 @@ async function openFileViewer(fileId) {
   if (EDITABLE_EXTS.includes(file.ext)) editBtn.classList.remove('hidden');
   else editBtn.classList.add('hidden');
 
-  const bytes = base64ToUint8Array(file.contentBase64);
+  // Always clone buffer (.slice(0)) so Worker never detaches the stored buffer!
+  const clonedBuffer = file.buffer.slice(0);
+  const blobUrl = URL.createObjectURL(new Blob([clonedBuffer], { type: file.mime }));
 
   try {
     if (file.ext === 'pdf') {
-      const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(clonedBuffer) }).promise;
       viewer.innerHTML = '';
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
-        const viewport = page.getViewport({ scale: 1.4 });
+        const viewport = page.getViewport({ scale: 1.3 });
         const canvas = document.createElement('canvas');
         canvas.width = viewport.width; canvas.height = viewport.height;
         canvas.style.width = '100%'; canvas.style.marginBottom = '10px';
@@ -145,21 +220,32 @@ async function openFileViewer(fileId) {
         viewer.appendChild(canvas);
       }
     } else if (file.ext === 'docx') {
-      const result = await mammoth.convertToHtml({ arrayBuffer: bytes.buffer });
-      viewer.innerHTML = result.value;
-    } else if (['xlsx', 'xls', 'csv'].includes(file.ext)) {
-      const workbook = XLSX.read(bytes, { type: 'array' });
+      const result = await mammoth.convertToHtml({ arrayBuffer: clonedBuffer });
+      viewer.innerHTML = result.value || '<p>Empty Word Document</p>';
+    } else if (file.ext === 'doc') {
+      const rawText = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
+      const cleanText = rawText.replace(/[^\x20-\x7E\n\r\t\u0C00-\u0C7F]/g, ' ');
+      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:sans-serif;">${escapeHtml(cleanText)}</pre>`;
+    } else if (['xlsx', 'xls', 'csv', 'ods'].includes(file.ext)) {
+      const workbook = XLSX.read(new Uint8Array(clonedBuffer), { type: 'array' });
       viewer.innerHTML = XLSX.utils.sheet_to_html(workbook.Sheets[workbook.SheetNames[0]]);
-    } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(file.ext)) {
-      viewer.innerHTML = `<img src="data:${file.mime};base64,${file.contentBase64}" style="max-width:100%;"/>`;
+    } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico'].includes(file.ext)) {
+      viewer.innerHTML = `<img src="${blobUrl}" style="max-width:100%; display:block; margin:auto;"/>`;
+    } else if (['mp4', 'webm', 'mkv', 'mov'].includes(file.ext)) {
+      viewer.innerHTML = `<video src="${blobUrl}" controls style="width:100%; max-height:80vh;"></video>`;
+    } else if (['mp3', 'wav', 'ogg', 'm4a'].includes(file.ext)) {
+      viewer.innerHTML = `<div style="padding:30px; text-align:center;"><h3>🎵 ${file.name}</h3><br><audio src="${blobUrl}" controls style="width:100%;"></audio></div>`;
     } else if (file.ext === 'md') {
-      viewer.innerHTML = marked.parse(new TextDecoder().decode(bytes));
+      viewer.innerHTML = marked.parse(new TextDecoder().decode(clonedBuffer));
+    } else if (file.ext === 'html' || file.ext === 'htm') {
+      viewer.innerHTML = `<iframe src="${blobUrl}" style="width:100%; height:80vh; border:none;"></iframe>`;
     } else {
-      const text = new TextDecoder().decode(bytes);
-      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace;">${escapeHtml(text)}</pre>`;
+      // Universal Text / Code / Binary Inspector for PPT, ZIP, APK, L5X, PY, JSON, etc.
+      const text = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
+      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
     }
   } catch (err) {
-    viewer.innerHTML = `<p>Preview error: ${err.message}</p>`;
+    viewer.innerHTML = `<p style="color:red;">Preview Error: ${err.message}</p>`;
   }
 }
 
@@ -169,7 +255,7 @@ function toggleEditMode() {
   const saveBtn = document.getElementById('saveLocalBtn');
 
   if (editor.classList.contains('hidden')) {
-    editor.value = decodeURIComponent(escape(atob(appState.activeFile.contentBase64)));
+    editor.value = new TextDecoder().decode(appState.activeFile.buffer);
     viewer.classList.add('hidden');
     editor.classList.remove('hidden');
     saveBtn.classList.remove('hidden');
@@ -181,21 +267,15 @@ function toggleEditMode() {
 }
 
 // ==========================================
-// CUSTOM SAVE AS DIALOG (CUSTOM EXTENSION)
+// CUSTOM SAVE AS DIALOG
 // ==========================================
 function openCustomSaveDialog() {
   const currentName = appState.activeFile ? appState.activeFile.name : 'untitled.txt';
   const lastDot = currentName.lastIndexOf('.');
-  
-  const baseName = lastDot !== -1 ? currentName.substring(0, lastDot) : currentName;
-  const extName = lastDot !== -1 ? currentName.substring(lastDot + 1) : 'txt';
-
-  document.getElementById('saveBaseNameInput').value = baseName;
-  document.getElementById('saveExtInput').value = extName;
-  
+  document.getElementById('saveBaseNameInput').value = lastDot !== -1 ? currentName.substring(0, lastDot) : currentName;
+  document.getElementById('saveExtInput').value = lastDot !== -1 ? currentName.substring(lastDot + 1) : 'txt';
   document.getElementById('customSaveModal').classList.remove('hidden');
-  showExtensionSuggestions(extName);
-  document.getElementById('saveExtInput').focus();
+  showExtensionSuggestions(document.getElementById('saveExtInput').value);
 }
 
 function closeCustomSaveModal() {
@@ -211,18 +291,9 @@ function setupExtensionAutocomplete() {
 
 function showExtensionSuggestions(query) {
   const listEl = document.getElementById('extSuggestionsList');
-  const matches = query
-    ? ALL_EXTENSIONS.filter(ext => ext.startsWith(query) || ext.includes(query))
-    : ALL_EXTENSIONS;
-
-  if (!matches.length) {
-    listEl.classList.add('hidden');
-    return;
-  }
-
-  listEl.innerHTML = matches.map(ext => `
-    <div class="ext-suggestion-item" onclick="selectSuggestedExt('${ext}')">${ext}</div>
-  `).join('');
+  const matches = query ? ALL_EXTENSIONS.filter(ext => ext.startsWith(query) || ext.includes(query)) : ALL_EXTENSIONS;
+  if (!matches.length) return listEl.classList.add('hidden');
+  listEl.innerHTML = matches.map(ext => `<div class="ext-suggestion-item" onclick="selectSuggestedExt('${ext}')">${ext}</div>`).join('');
   listEl.classList.remove('hidden');
 }
 
@@ -237,58 +308,35 @@ async function confirmCustomSave() {
   const finalFileName = `${baseName}.${customExt}`;
   const editedText = document.getElementById('editorArea').value;
 
-  const updatedBase64 = btoa(unescape(encodeURIComponent(editedText)));
-  if (appState.activeFile && appState.activeFile.name === finalFileName) {
-    appState.activeFile.contentBase64 = updatedBase64;
-    appState.activeFile.updatedAt = new Date().toISOString();
-  } else {
-    const newObj = {
-      id: Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-      name: finalFileName,
-      ext: customExt.toLowerCase(),
-      size: (new Blob([editedText]).size / 1024).toFixed(1) + ' KB',
-      mime: 'text/plain',
-      contentBase64: updatedBase64,
-      folders: [],
-      syncedToGit: false,
-      updatedAt: new Date().toISOString()
-    };
-    appState.files.unshift(newObj);
-    appState.activeFile = newObj;
-  }
-  saveLocalState();
-  renderFiles();
+  const blob = new Blob([editedText], { type: 'text/plain;charset=utf-8' });
+  const fileObj = new File([blob], finalFileName, { type: 'text/plain' });
+  await processIncomingFile(fileObj, false);
+
   document.getElementById('viewerTitle').textContent = finalFileName;
   closeCustomSaveModal();
-
-  const blob = new Blob([editedText], { type: 'text/plain;charset=utf-8' });
   await saveBlobToFileManager(blob, finalFileName);
 }
 
 // ==========================================
-// ONLINE-CONVERT.COM STYLE CONVERTER
+// FILE CONVERTER (FIXED DETACHED BUFFER BUG!)
 // ==========================================
-document.getElementById('convertUploadInput').onchange = (e) => {
+document.getElementById('convertUploadInput').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const ext = file.name.split('.').pop().toLowerCase();
-    appState.convertSourceFile = {
-      name: file.name, ext: ext, mime: file.type || 'application/octet-stream', base64: reader.result.split(',')[1]
-    };
-    document.getElementById('uploadedFileName').textContent = `📄 ${file.name}`;
-    document.getElementById('uploadedFileInfo').textContent = `Format: ${ext.toUpperCase()} • Size: ${(file.size/1024).toFixed(1)} KB`;
-    const fromSel = document.getElementById('fromFormatSelect');
-    if ([...fromSel.options].some(o => o.value === ext)) fromSel.value = ext;
-    document.getElementById('convertResultBox').classList.add('hidden');
-  };
-  reader.readAsDataURL(file);
+  const buf = await file.arrayBuffer();
+  const ext = file.name.split('.').pop().toLowerCase();
+  appState.convertSourceFile = { name: file.name, ext, mime: file.type, buffer: buf };
+
+  document.getElementById('uploadedFileName').textContent = `📄 ${file.name}`;
+  document.getElementById('uploadedFileInfo').textContent = `Format: ${ext.toUpperCase()} • ${(file.size/1024).toFixed(1)} KB`;
+  const fromSel = document.getElementById('fromFormatSelect');
+  if ([...fromSel.options].some(o => o.value === ext)) fromSel.value = ext;
+  document.getElementById('convertResultBox').classList.add('hidden');
 };
 
 function populateExistingFileDropdown() {
   const sel = document.getElementById('existingDoxFileSelect');
-  sel.innerHTML = `<option value="">-- Select from Dox Files --</option>` +
+  sel.innerHTML = `<option value="">-- Or select from Dox Files --</option>` +
     appState.files.map(f => `<option value="${f.id}">${f.name} (${f.ext.toUpperCase()})</option>`).join('');
 }
 
@@ -296,23 +344,23 @@ function selectExistingFileForConvert() {
   const id = document.getElementById('existingDoxFileSelect').value;
   const file = appState.files.find(f => f.id === id);
   if (!file) return;
-  appState.convertSourceFile = { name: file.name, ext: file.ext, mime: file.mime, base64: file.contentBase64 };
+  appState.convertSourceFile = { name: file.name, ext: file.ext, mime: file.mime, buffer: file.buffer.slice(0) };
   document.getElementById('uploadedFileName').textContent = `📄 ${file.name}`;
-  document.getElementById('uploadedFileInfo').textContent = `Selected from Dox • Format: ${file.ext.toUpperCase()}`;
+  document.getElementById('uploadedFileInfo').textContent = `Selected from Dox • ${file.ext.toUpperCase()}`;
   const fromSel = document.getElementById('fromFormatSelect');
   if ([...fromSel.options].some(o => o.value === file.ext)) fromSel.value = file.ext;
   document.getElementById('convertResultBox').classList.add('hidden');
 }
 
 function sendFileToConverter(fileId) {
-  switchMainTab('convert');
+  switchView('convert');
   document.getElementById('existingDoxFileSelect').value = fileId;
   selectExistingFileForConvert();
 }
 
 async function runOnlineStyleConversion() {
   const src = appState.convertSourceFile;
-  if (!src) return alert('ముందుగా ఒక ఫైల్ Upload చేయండి లేదా లిస్ట్ నుండి ఎంచుకోండి!');
+  if (!src) return alert('ముందుగా ఫైల్ Upload చేయండి లేదా లిస్ట్ నుండి ఎంచుకోండి!');
 
   const targetExt = document.getElementById('toFormatSelect').value;
   const btn = document.getElementById('startConvertBtn');
@@ -321,27 +369,29 @@ async function runOnlineStyleConversion() {
 
   const baseName = src.name.substring(0, src.name.lastIndexOf('.')) || src.name;
   const newFileName = `${baseName}.${targetExt}`;
-  const bytes = base64ToUint8Array(src.base64);
+
+  // ALWAYS CLONE BUFFER (.slice(0)) BEFORE PASSING TO PDF.JS WORKER
+  const workBuffer = src.buffer.slice(0);
 
   try {
     let extractedText = '';
     if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
       extractedText = `[Image: ${src.name}]`;
     } else if (src.ext === 'docx') {
-      const res = await mammoth.extractRawText({ arrayBuffer: bytes.buffer });
+      const res = await mammoth.extractRawText({ arrayBuffer: workBuffer.slice(0) });
       extractedText = res.value;
     } else if (['xlsx', 'xls', 'csv'].includes(src.ext)) {
-      const wb = XLSX.read(bytes, { type: 'array' });
+      const wb = XLSX.read(new Uint8Array(workBuffer.slice(0)), { type: 'array' });
       extractedText = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
     } else if (src.ext === 'pdf') {
-      const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(workBuffer.slice(0)) }).promise;
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
         const content = await page.getTextContent();
         extractedText += content.items.map(it => it.str).join(' ') + '\n\n';
       }
     } else {
-      extractedText = new TextDecoder().decode(bytes);
+      extractedText = new TextDecoder().decode(workBuffer.slice(0));
     }
 
     let outputBlob = null;
@@ -350,7 +400,9 @@ async function runOnlineStyleConversion() {
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF();
       if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
-        doc.addImage(`data:${src.mime};base64,${src.base64}`, 'JPEG', 10, 10, 180, 160);
+        const imgUrl = URL.createObjectURL(new Blob([workBuffer.slice(0)], { type: src.mime }));
+        const img = await loadImage(imgUrl);
+        doc.addImage(img, 'JPEG', 10, 10, 180, 160);
       } else {
         const lines = doc.splitTextToSize(extractedText || 'Empty Document', 180);
         doc.text(lines, 10, 15);
@@ -362,11 +414,12 @@ async function runOnlineStyleConversion() {
       const ctx = canvas.getContext('2d');
 
       if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
-        const img = await loadImage(`data:${src.mime};base64,${src.base64}`);
+        const imgUrl = URL.createObjectURL(new Blob([workBuffer.slice(0)], { type: src.mime }));
+        const img = await loadImage(imgUrl);
         canvas.width = img.width; canvas.height = img.height;
         ctx.drawImage(img, 0, 0);
       } else if (src.ext === 'pdf') {
-        const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(workBuffer.slice(0)) }).promise;
         const page = await pdf.getPage(1);
         const viewport = page.getViewport({ scale: 1.5 });
         canvas.width = viewport.width; canvas.height = viewport.height;
@@ -388,37 +441,26 @@ async function runOnlineStyleConversion() {
       const outData = XLSX.write(wb, { bookType: targetExt, type: 'array' });
       outputBlob = new Blob([outData], { type: 'application/octet-stream' });
     } else if (targetExt === 'doc') {
-      const htmlContent = `<html><body><pre style="font-family:Arial;">${escapeHtml(extractedText)}</pre></body></html>`;
-      outputBlob = new Blob([htmlContent], { type: 'application/msword' });
+      outputBlob = new Blob([`<html><body><pre>${escapeHtml(extractedText)}</pre></body></html>`], { type: 'application/msword' });
     } else if (targetExt === 'json') {
-      const jsonObj = { sourceFile: src.name, convertedAt: new Date().toISOString(), lines: extractedText.split('\n') };
-      outputBlob = new Blob([JSON.stringify(jsonObj, null, 2)], { type: 'application/json' });
+      outputBlob = new Blob([JSON.stringify({ source: src.name, lines: extractedText.split('\n') }, null, 2)], { type: 'application/json' });
     } else if (targetExt === 'xml') {
-      const xmlStr = `<?xml version="1.0" encoding="UTF-8"?>\n<document name="${src.name}">\n  <content>${escapeHtml(extractedText)}</content>\n</document>`;
-      outputBlob = new Blob([xmlStr], { type: 'application/xml' });
+      outputBlob = new Blob([`<?xml version="1.0"?>\n<doc>${escapeHtml(extractedText)}</doc>`], { type: 'application/xml' });
     } else if (targetExt === 'html') {
-      const htmlStr = `<!DOCTYPE html><html><body><pre>${escapeHtml(extractedText)}</pre></body></html>`;
-      outputBlob = new Blob([htmlStr], { type: 'text/html' });
+      outputBlob = new Blob([`<!DOCTYPE html><html><body><pre>${escapeHtml(extractedText)}</pre></body></html>`], { type: 'text/html' });
     } else {
       outputBlob = new Blob([extractedText], { type: 'text/plain' });
     }
 
-    const convertedFile = new File([outputBlob], newFileName, { type: outputBlob.type });
-    const savedObj = await processIncomingFile(convertedFile, false);
-
+    const savedObj = await processIncomingFile(new File([outputBlob], newFileName, { type: outputBlob.type }), false);
     appState.lastConvertedBlob = outputBlob;
     appState.lastConvertedName = newFileName;
     appState.lastConvertedId = savedObj.id;
 
-    document.getElementById('convertSuccessMsg').textContent = `✅ Ready: ${newFileName} (${(outputBlob.size/1024).toFixed(1)} KB)`;
+    document.getElementById('convertSuccessMsg').textContent = `✅ Ready: ${newFileName}`;
     document.getElementById('convertResultBox').classList.remove('hidden');
-
-    document.getElementById('downloadConvertedBtn').onclick = () => {
-      saveBlobToFileManager(appState.lastConvertedBlob, appState.lastConvertedName);
-    };
-    document.getElementById('openConvertedBtn').onclick = () => {
-      openFileViewer(appState.lastConvertedId);
-    };
+    document.getElementById('downloadConvertedBtn').onclick = () => saveBlobToFileManager(appState.lastConvertedBlob, appState.lastConvertedName);
+    document.getElementById('openConvertedBtn').onclick = () => openFileViewer(appState.lastConvertedId);
   } catch (err) {
     alert('Conversion Error: ' + err.message);
   } finally {
@@ -434,7 +476,6 @@ async function saveBlobToFileManager(blob, fileName) {
       const writable = await handle.createWritable();
       await writable.write(blob);
       await writable.close();
-      alert(`"${fileName}" File Manager లో సేవ్ అయింది!`);
       return;
     } catch (e) {}
   }
@@ -445,13 +486,134 @@ async function saveBlobToFileManager(blob, fileName) {
 }
 
 // ==========================================
-// GIT SYNC, PLAYLIST FOLDERS & SHARE
+// PLAYLISTS (CREATE & DELETE) + PIN-LOCKED GIT SYNC
 // ==========================================
+function createNewFolder(fromModal = false) {
+  const name = prompt('కొత్త Playlist Folder పేరు:');
+  if (!name || appState.folders.includes(name)) return;
+  appState.folders.push(name);
+  localStorage.setItem('dox_folders', JSON.stringify(appState.folders));
+  renderFolders();
+  renderPlaylistManager();
+  syncMetadataToGit();
+  if (fromModal) openPlaylistModal(appState.selectedFileForPlaylist);
+}
+
+async function deletePlaylistFolder(folderName) {
+  if (!confirm(`"${folderName}" Playlist ఫోల్డర్‌ను డిలీట్ చేయాలా?`)) return;
+  appState.folders = appState.folders.filter(f => f !== folderName);
+  localStorage.setItem('dox_folders', JSON.stringify(appState.folders));
+  
+  for (const file of appState.files) {
+    if (file.folders.includes(folderName)) {
+      file.folders = file.folders.filter(f => f !== folderName);
+      await dbSaveFile(file);
+    }
+  }
+  if (appState.currentFolder === folderName) appState.currentFolder = 'ALL';
+  renderFolders();
+  renderPlaylistManager();
+  renderFiles();
+  syncMetadataToGit();
+}
+
+function renderPlaylistManager() {
+  const list = document.getElementById('playlistManagerList');
+  if (!list) return;
+  list.innerHTML = appState.folders.map(f => {
+    const count = appState.files.filter(file => file.folders.includes(f)).length;
+    return `
+      <div class="file-card">
+        <div class="file-info" onclick="selectFolder('${f}'); switchView('files');">
+          <div class="ext-badge">📁</div>
+          <div class="file-meta">
+            <h4>${f}</h4>
+            <span>${count} files</span>
+          </div>
+        </div>
+        <button class="btn-danger" onclick="deletePlaylistFolder('${f}')">🗑️ Delete</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function openPlaylistModal(fileId) {
+  appState.selectedFileForPlaylist = fileId;
+  const file = appState.files.find(f => f.id === fileId);
+  document.getElementById('playlistOptions').innerHTML = appState.folders.map(folder => {
+    const checked = file.folders.includes(folder) ? 'checked' : '';
+    return `<label style="display:block; padding:6px 0;">
+      <input type="checkbox" ${checked} onchange="toggleFileInFolder('${fileId}', '${folder}')"/> ${folder}
+    </label>`;
+  }).join('');
+  document.getElementById('playlistModal').classList.remove('hidden');
+}
+
+async function toggleFileInFolder(fileId, folderName) {
+  const file = appState.files.find(f => f.id === fileId);
+  if (file.folders.includes(folderName)) file.folders = file.folders.filter(f => f !== folderName);
+  else file.folders.push(folderName);
+  await dbSaveFile(file);
+  renderFiles();
+  syncMetadataToGit();
+}
+
+// PIN Gate before showing Git Token
+function openGitAuthGate() {
+  const savedPin = localStorage.getItem('dox_sec_key');
+  if (!savedPin) {
+    openGitModal(true);
+  } else {
+    document.getElementById('unlockPinInput').value = '';
+    document.getElementById('pinGateModal').classList.remove('hidden');
+  }
+}
+
+function closePinGate() { document.getElementById('pinGateModal').classList.add('hidden'); }
+
+function verifyPinAndOpenGit() {
+  const entered = document.getElementById('unlockPinInput').value.trim();
+  const savedPin = localStorage.getItem('dox_sec_key');
+  if (entered === savedPin) {
+    closePinGate();
+    openGitModal(true);
+  } else {
+    alert('❌ తప్పు PIN! సరైన PIN ఎంటర్ చేయండి.');
+  }
+}
+
+function openGitModal(unlocked = false) {
+  if (!unlocked) return openGitAuthGate();
+  document.getElementById('gitUser').value = localStorage.getItem('git_user') || '';
+  document.getElementById('gitRepo').value = localStorage.getItem('git_repo') || '';
+  document.getElementById('gitToken').value = localStorage.getItem('git_token') || '';
+  document.getElementById('securityKey').value = localStorage.getItem('dox_sec_key') || '';
+  document.getElementById('gitModal').classList.remove('hidden');
+}
+
+function closeGitModal() {
+  // Clear input values from DOM when closing so they remain hidden!
+  document.getElementById('gitToken').value = '';
+  document.getElementById('securityKey').value = '';
+  document.getElementById('gitModal').classList.add('hidden');
+}
+
+function saveGitSettings() {
+  localStorage.setItem('git_user', document.getElementById('gitUser').value.trim());
+  localStorage.setItem('git_repo', document.getElementById('gitRepo').value.trim());
+  localStorage.setItem('git_token', document.getElementById('gitToken').value.trim());
+  localStorage.setItem('dox_sec_key', document.getElementById('securityKey').value.trim());
+  closeGitModal();
+  syncFromGit(true);
+}
+
 async function saveFileToGit(fileId) {
   const file = appState.files.find(f => f.id === fileId);
   const { user, repo, token } = getGitConfig();
-  if (!token) return alert('ముందుగా పైన 3 డాట్స్ నొక్కి Git Token ఇవ్వండి!');
+  if (!token) return openGitAuthGate();
 
+  setSyncDot('syncing');
+  const base64Content = arrayBufferToBase64(file.buffer);
   const url = `https://api.github.com/repos/${user}/${repo}/contents/files/${file.name}`;
   let sha = null;
   const checkRes = await fetch(url, { headers: { Authorization: `token ${token}` } });
@@ -460,27 +622,25 @@ async function saveFileToGit(fileId) {
   const res = await fetch(url, {
     method: 'PUT',
     headers: { Authorization: `token ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: `Save ${file.name} via Dox`,
-      content: file.contentBase64,
-      ...(sha && { sha })
-    })
+    body: JSON.stringify({ message: `Save ${file.name}`, content: base64Content, ...(sha && { sha }) })
   });
 
   if (res.ok) {
     file.syncedToGit = true;
-    saveLocalState();
+    await dbSaveFile(file);
     await syncMetadataToGit();
     renderFiles();
+    setSyncDot('ok');
     alert(`"${file.name}" Git లో సేవ్ అయింది!`);
   } else {
-    alert('Git Save విఫలమైంది. Token/Repo వివరాలు సరిచూడండి.');
+    setSyncDot('');
+    alert('Git Save Error. Token/Repo చెక్ చేయండి.');
   }
 }
 
 async function deleteFileFromAppAndGit(fileId) {
   const file = appState.files.find(f => f.id === fileId);
-  if (!confirm(`"${file.name}" ను App మరియు Git నుండి డిలీట్ చేయాలా?`)) return;
+  if (!confirm(`"${file.name}" ను డిలీట్ చేయాలా?`)) return;
 
   const { user, repo, token } = getGitConfig();
   if (token && file.syncedToGit) {
@@ -496,41 +656,10 @@ async function deleteFileFromAppAndGit(fileId) {
     }
   }
 
-  appState.files = appState.files.filter(f => f.id !== fileId);
-  saveLocalState();
+  await dbDeleteFile(fileId);
+  appState.files = await dbGetAllFiles();
   await syncMetadataToGit();
   renderFiles();
-}
-
-function createNewFolder(fromModal = false) {
-  const name = prompt('కొత్త Playlist Folder పేరు ఇవ్వండి:');
-  if (!name || appState.folders.includes(name)) return;
-  appState.folders.push(name);
-  saveLocalState();
-  renderFolders();
-  syncMetadataToGit();
-  if (fromModal) openPlaylistModal(appState.selectedFileForPlaylist);
-}
-
-function openPlaylistModal(fileId) {
-  appState.selectedFileForPlaylist = fileId;
-  const file = appState.files.find(f => f.id === fileId);
-  document.getElementById('playlistOptions').innerHTML = appState.folders.map(folder => {
-    const checked = file.folders.includes(folder) ? 'checked' : '';
-    return `<label style="display:block; padding:6px 0;">
-      <input type="checkbox" ${checked} onchange="toggleFileInFolder('${fileId}', '${folder}')"/> ${folder}
-    </label>`;
-  }).join('');
-  document.getElementById('playlistModal').classList.remove('hidden');
-}
-
-function toggleFileInFolder(fileId, folderName) {
-  const file = appState.files.find(f => f.id === fileId);
-  if (file.folders.includes(folderName)) file.folders = file.folders.filter(f => f !== folderName);
-  else file.folders.push(folderName);
-  saveLocalState();
-  renderFiles();
-  syncMetadataToGit();
 }
 
 async function syncMetadataToGit() {
@@ -538,25 +667,25 @@ async function syncMetadataToGit() {
   if (!token) return;
   const metadata = {
     folders: appState.folders,
-    fileMap: appState.files.map(f => ({ name: f.name, folders: f.folders, ext: f.ext, size: f.size }))
+    fileMap: appState.files.map(f => ({ name: f.name, folders: f.folders, ext: f.ext, size: f.size, mime: f.mime }))
   };
   const content = btoa(unescape(encodeURIComponent(JSON.stringify(metadata, null, 2))));
   const url = `https://api.github.com/repos/${user}/${repo}/contents/dox_metadata.json`;
-
   let sha = null;
   const check = await fetch(url, { headers: { Authorization: `token ${token}` } });
   if (check.ok) sha = (await check.json()).sha;
-
   await fetch(url, {
     method: 'PUT',
     headers: { Authorization: `token ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: 'Sync Dox Folders', content, ...(sha && { sha }) })
+    body: JSON.stringify({ message: 'Sync Folders', content, ...(sha && { sha }) })
   });
 }
 
-async function syncFromGit() {
+// Silent Sync (showAlert = false on app launch, true when user taps Manual Sync)
+async function syncFromGit(showAlert = false) {
   const { user, repo, token } = getGitConfig();
-  if (!token) return alert('Git వివరాలు సెట్టింగ్స్‌లో ఇవ్వండి.');
+  if (!token) return;
+  setSyncDot('syncing');
 
   try {
     const metaRes = await fetch(`https://api.github.com/repos/${user}/${repo}/contents/dox_metadata.json`, {
@@ -566,6 +695,7 @@ async function syncFromGit() {
       const metaJson = await metaRes.json();
       const decoded = JSON.parse(decodeURIComponent(escape(atob(metaJson.content))));
       appState.folders = decoded.folders || appState.folders;
+      localStorage.setItem('dox_folders', JSON.stringify(appState.folders));
       
       for (const item of (decoded.fileMap || [])) {
         if (!appState.files.some(f => f.name === item.name)) {
@@ -574,43 +704,42 @@ async function syncFromGit() {
           });
           if (fRes.ok) {
             const fData = await fRes.json();
-            appState.files.push({
+            const buf = base64ToArrayBuffer(fData.content.replace(/\n/g, ''));
+            await dbSaveFile({
               id: Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-              name: item.name, ext: item.ext, size: item.size,
-              contentBase64: fData.content.replace(/\n/g, ''),
-              folders: item.folders || [], syncedToGit: true
+              name: item.name, ext: item.ext, size: item.size, mime: item.mime || 'application/octet-stream',
+              buffer: buf, folders: item.folders || [], syncedToGit: true, createdAt: Date.now()
             });
           }
         }
       }
     }
-    saveLocalState();
+    appState.files = await dbGetAllFiles();
     renderFolders();
     renderFiles();
-    alert('Git Sync పూర్తయింది! అన్ని Folders & Files లోడ్ అయ్యాయి.');
+    renderPlaylistManager();
+    setSyncDot('ok');
+    if (showAlert) alert('✅ Sync పూర్తయింది!');
   } catch (e) {
-    alert('Sync Error: ' + e.message);
+    setSyncDot('');
+    if (showAlert) alert('Sync Error: ' + e.message);
   }
 }
 
 async function shareFile(fileId) {
   const file = appState.files.find(f => f.id === fileId);
-  const bytes = base64ToUint8Array(file.contentBase64);
-  const shareableFile = new File([bytes], file.name, { type: file.mime || 'application/octet-stream' });
-
+  const shareableFile = new File([file.buffer.slice(0)], file.name, { type: file.mime });
   if (navigator.canShare && navigator.canShare({ files: [shareableFile] })) {
-    await navigator.share({ title: file.name, text: 'Shared via Dox', files: [shareableFile] });
+    await navigator.share({ title: file.name, files: [shareableFile] });
   } else {
-    alert('ఈ బ్రౌజర్‌లో డైరెక్ట్ ఫైల్ షేర్ సపోర్ట్ లేదు. దయచేసి Android App (APK) లో వాడండి.');
+    alert('ఈ బ్రౌజర్‌లో షేర్ సపోర్ట్ లేదు. APK లో వాడండి.');
   }
 }
 
 function renderFolders() {
   const bar = document.getElementById('foldersBar');
   bar.innerHTML = `<button class="folder-chip ${appState.currentFolder === 'ALL' ? 'active' : ''}" onclick="selectFolder('ALL')">All Files</button>` +
-    appState.folders.map(f => `
-      <button class="folder-chip ${appState.currentFolder === f ? 'active' : ''}" onclick="selectFolder('${f}')">📁 ${f}</button>
-    `).join('');
+    appState.folders.map(f => `<button class="folder-chip ${appState.currentFolder === f ? 'active' : ''}" onclick="selectFolder('${f}')">📁 ${f}</button>`).join('');
 }
 
 function selectFolder(folder) {
@@ -626,7 +755,7 @@ function renderFiles() {
     : appState.files.filter(f => f.folders.includes(appState.currentFolder));
 
   if (!filtered.length) {
-    container.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:30px;">ఫైల్స్ లేవు. "+ Open File" నొక్కండి లేదా "+ New" నొక్కి కొత్త ఫైల్ రాయండి.</div>`;
+    container.innerHTML = `<div style="text-align:center; color:#94a3b8; padding:40px 20px;">ఫైల్స్ లేవు. కింద ఉన్న <b>➕ Open</b> లేదా <b>📝 New</b> నొక్కండి.</div>`;
     return;
   }
 
@@ -636,18 +765,17 @@ function renderFiles() {
         <div class="ext-badge">${file.ext}</div>
         <div class="file-meta">
           <h4>${file.name}</h4>
-          <span>${file.size} • ${file.syncedToGit ? '☁️ Saved in Git' : '📱 Local'} ${file.folders.length ? '• 📁 ' + file.folders.join(', ') : ''}</span>
+          <span>${file.size} • ${file.syncedToGit ? '☁️ Git' : '📱 Local'} ${file.folders.length ? '• 📁 ' + file.folders.join(', ') : ''}</span>
         </div>
       </div>
-
       <div class="dropdown">
         <button class="icon-btn" onclick="toggleFileMenu(event, '${file.id}')">⋮</button>
         <div id="menu_${file.id}" class="dropdown-content">
-          <button onclick="sendFileToConverter('${file.id}')">🔄 Convert (From → To)</button>
+          <button onclick="sendFileToConverter('${file.id}')">🔄 Convert File</button>
           <button onclick="saveFileToGit('${file.id}')">☁️ Save to Git</button>
-          <button onclick="openPlaylistModal('${file.id}')">➕ Add to Playlist Folder</button>
-          <button onclick="shareFile('${file.id}')">📤 Share (WhatsApp, Mail, BT...)</button>
-          <button onclick="deleteFileFromAppAndGit('${file.id}')" style="color:#f87171;">🗑️ Delete (App & Git)</button>
+          <button onclick="openPlaylistModal('${file.id}')">➕ Add to Playlist</button>
+          <button onclick="shareFile('${file.id}')">📤 Share</button>
+          <button onclick="deleteFileFromAppAndGit('${file.id}')" style="color:#f87171;">🗑️ Delete</button>
         </div>
       </div>
     </div>
@@ -656,50 +784,27 @@ function renderFiles() {
 
 function toggleFileMenu(e, id) {
   e.stopPropagation();
-  document.querySelectorAll('.dropdown-content').forEach(d => {
-    if (d.id !== `menu_${id}`) d.classList.remove('show');
-  });
+  document.querySelectorAll('.dropdown-content').forEach(d => { if (d.id !== `menu_${id}`) d.classList.remove('show'); });
   document.getElementById(`menu_${id}`).classList.toggle('show');
 }
 
-function openGitModal() {
-  document.getElementById('gitUser').value = localStorage.getItem('git_user') || '';
-  document.getElementById('gitRepo').value = localStorage.getItem('git_repo') || '';
-  document.getElementById('gitToken').value = localStorage.getItem('git_token') || '';
-  document.getElementById('securityKey').value = localStorage.getItem('dox_sec_key') || '';
-  document.getElementById('gitModal').classList.remove('hidden');
-}
-function closeGitModal() { document.getElementById('gitModal').classList.add('hidden'); }
 function closePlaylistModal() { document.getElementById('playlistModal').classList.add('hidden'); }
 function closeViewer() { document.getElementById('viewerModal').classList.add('hidden'); }
+function setSyncDot(state) { document.getElementById('syncIndicator').className = 'sync-dot ' + state; }
+function getGitConfig() { return { user: localStorage.getItem('git_user'), repo: localStorage.getItem('git_repo'), token: localStorage.getItem('git_token') }; }
 
-function saveGitSettings() {
-  localStorage.setItem('git_user', document.getElementById('gitUser').value.trim());
-  localStorage.setItem('git_repo', document.getElementById('gitRepo').value.trim());
-  localStorage.setItem('git_token', document.getElementById('gitToken').value.trim());
-  localStorage.setItem('dox_sec_key', document.getElementById('securityKey').value.trim());
-  closeGitModal();
-  syncFromGit();
+function arrayBufferToBase64(buffer) {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
 }
 
-function getGitConfig() {
-  return {
-    user: localStorage.getItem('git_user'),
-    repo: localStorage.getItem('git_repo'),
-    token: localStorage.getItem('git_token')
-  };
-}
-
-function saveLocalState() {
-  localStorage.setItem('dox_files', JSON.stringify(appState.files));
-  localStorage.setItem('dox_folders', JSON.stringify(appState.folders));
-}
-
-function base64ToUint8Array(base64) {
-  const binaryStr = atob(base64);
-  const bytes = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-  return bytes;
+function base64ToArrayBuffer(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }
 
 function loadImage(src) {
