@@ -2,15 +2,64 @@
   "folders": [
     "Favorites",
     "Work",
-    "Study",
-    "abc"
+    "Study"
   ],
   "fileMap": [
     {
-      "name": "CPC_2627_A4_660068613_IntimationOrder.pdf",
+      "name": "DWD Last Z Guide sheet Public v1.23.xlsx",
+      "folders": [],
+      "ext": "xlsx",
+      "size": "10.02 MB",
+      "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    },
+    {
+      "name": "Season 4 E.docx",
+      "folders": [],
+      "ext": "docx",
+      "size": "6.08 MB",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "name": "index.html",
+      "folders": [],
+      "ext": "html",
+      "size": "8.5 KB",
+      "mime": "text/html"
+    },
+    {
+      "name": "signing-key-info.txt",
+      "folders": [],
+      "ext": "txt",
+      "size": "0.4 KB",
+      "mime": "text/plain"
+    },
+    {
+      "name": "IBN-Political-Services (3).pptx",
+      "folders": [],
+      "ext": "pptx",
+      "size": "49.67 MB",
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    },
+    {
+      "name": "MPC & AT - TP_copy.pdf",
       "folders": [],
       "ext": "pdf",
-      "size": "504.8 KB"
+      "size": "27.41 MB",
+      "mime": "application/pdf"
+    },
+    {
+      "name": "Conventions.pdf",
+      "folders": [],
+      "ext": "pdf",
+      "size": "444.8 KB",
+      "mime": "application/pdf"
+    },
+    {
+      "name": "003.pdf",
+      "folders": [],
+      "ext": "pdf",
+      "size": "70.28 MB",
+      "mime": "application/pdf"
     }
   ]
 }
