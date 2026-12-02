@@ -2,17 +2,18 @@
 <html lang="te">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
   <title>Dox</title>
   <link rel="icon" type="image/png" href="logo.png?v=3" />
   <link rel="apple-touch-icon" href="logo.png?v=3" />
   <link rel="manifest" href="manifest.json?v=3" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <!-- Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 <body>
@@ -50,6 +51,7 @@
           <option value="pdf">PDF</option>
           <option value="docx">DOCX</option>
           <option value="doc">DOC</option>
+          <option value="pptx">PPTX</option>
           <option value="xlsx">XLSX</option>
           <option value="xls">XLS</option>
           <option value="csv">CSV</option>
@@ -87,7 +89,7 @@
         <input type="file" id="convertUploadInput" hidden />
         <div class="upload-icon">📤</div>
         <h3 id="uploadedFileName">Tap to Upload Any File</h3>
-        <p id="uploadedFileInfo">PDF, Word, Excel, Images, Code, Text...</p>
+        <p id="uploadedFileInfo">PDF, Word, Excel, PPT, Images, Code...</p>
       </div>
 
       <select id="existingDoxFileSelect" class="styled-select" onchange="selectExistingFileForConvert()">
@@ -106,7 +108,7 @@
     </div>
   </section>
 
-  <!-- VIEW 3: PLAYLISTS MANAGER (Create & Delete Folders) -->
+  <!-- VIEW 3: PLAYLISTS MANAGER -->
   <section id="viewPlaylists" class="main-content hidden">
     <div class="section-header-row">
       <h3>📁 My Playlist Folders</h3>
@@ -115,10 +117,10 @@
     <div id="playlistManagerList" class="file-list-container"></div>
   </section>
 
-  <!-- Hidden File Picker for Bottom Bar "Open" -->
+  <!-- Hidden File Picker -->
   <input type="file" id="fileInput" hidden multiple />
 
-  <!-- BOTTOM NAVIGATION BAR (Ordered & Clean Icons) -->
+  <!-- BOTTOM NAVIGATION BAR -->
   <nav class="bottom-nav">
     <button class="nav-item active" id="navFiles" onclick="switchView('files')">
       <span class="nav-icon">📂</span>
@@ -142,21 +144,26 @@
     </button>
   </nav>
 
-  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL -->
+  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL (Fixed Back/Close + Pinch Zoom + Scrollbars) -->
   <div id="viewerModal" class="modal hidden">
-    <div class="modal-header">
-      <h3 id="viewerTitle">filename</h3>
+    <div class="modal-header viewer-top-bar">
+      <button class="btn-secondary back-btn-fixed" onclick="closeViewer()">⬅️ Back</button>
+      <h3 id="viewerTitle" class="viewer-title-ellipsis">filename</h3>
       <div class="viewer-tools">
-        <button id="editToggleBtn" class="btn-secondary hidden" onclick="toggleEditMode()">✏️ Edit</button>
-        <button id="saveLocalBtn" class="btn-success hidden" onclick="openCustomSaveDialog()">💾 Save</button>
-        <button class="btn-danger" onclick="closeViewer()">✕</button>
+        <button id="editToggleBtn" class="btn-secondary hidden" onclick="toggleEditMode()">✏️</button>
+        <button id="saveLocalBtn" class="btn-success hidden" onclick="openCustomSaveDialog()">💾</button>
+        <button class="btn-danger close-btn-fixed" onclick="closeViewer()">✕</button>
       </div>
     </div>
-    <div id="viewerContent" class="viewer-body"></div>
+    <div id="viewerScrollWrapper" class="viewer-scroll-wrapper">
+      <div id="viewerZoomTarget" class="viewer-zoom-target">
+        <div id="viewerContent" class="viewer-body"></div>
+      </div>
+    </div>
     <textarea id="editorArea" class="editor-textarea hidden" placeholder="ఇక్కడ రాయండి..."></textarea>
   </div>
 
-  <!-- CUSTOM SAVE DIALOG (Name + Custom Extension Autocomplete) -->
+  <!-- CUSTOM SAVE DIALOG -->
   <div id="customSaveModal" class="modal hidden">
     <div class="save-dialog-box">
       <div class="save-dialog-header">💾 Save File to File Manager</div>
@@ -220,6 +227,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
