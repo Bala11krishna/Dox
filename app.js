@@ -75,7 +75,7 @@ async function dbDeleteFile(id) {
 }
 
 // ==========================================
-// TWO-FINGER PINCH-TO-ZOOM ENGINE
+// SMOOTH TWO-FINGER PINCH ZOOM (NO SCROLL BLOCKING)
 // ==========================================
 let zoomScale = 1;
 let initialPinchDistance = null;
@@ -97,29 +97,37 @@ function setupPinchToZoom() {
 
   wrapper.addEventListener('touchmove', (e) => {
     if (e.touches.length === 2 && initialPinchDistance) {
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       const currentDistance = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       );
-      zoomScale = Math.min(Math.max(initialZoomScale * (currentDistance / initialPinchDistance), 0.6), 4.0);
-      target.style.transform = `scale(${zoomScale})`;
-      target.style.width = `${100 * zoomScale}%`;
+      const nextScale = Math.min(Math.max(initialZoomScale * (currentDistance / initialPinchDistance), 0.7), 3.5);
+      const ratio = nextScale / zoomScale;
+
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const rect = wrapper.getBoundingClientRect();
+      const offsetX = midX - rect.left;
+      const offsetY = midY - rect.top;
+
+      zoomScale = nextScale;
+      target.style.zoom = zoomScale;
+
+      wrapper.scrollLeft = (wrapper.scrollLeft + offsetX) * ratio - offsetX;
+      wrapper.scrollTop = (wrapper.scrollTop + offsetY) * ratio - offsetY;
     }
   }, { passive: false });
 
   wrapper.addEventListener('touchend', (e) => {
     if (e.touches.length < 2) initialPinchDistance = null;
-  });
+  }, { passive: true });
 }
 
 function resetZoom() {
   zoomScale = 1;
   const target = document.getElementById('viewerZoomTarget');
-  if (target) {
-    target.style.transform = 'scale(1)';
-    target.style.width = '100%';
-  }
+  if (target) target.style.zoom = 1;
 }
 
 // ==========================================
@@ -213,7 +221,7 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (PPTX Slides + Proper Excel Grid + PDF + Docs)
+// UNIVERSAL FILE VIEWER (Visual PPTX Slides + Excel Grid + PDF)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -241,6 +249,7 @@ async function openFileViewer(fileId) {
   const saveBtn = document.getElementById('saveLocalBtn');
 
   title.textContent = file.name;
+  viewer.style.padding = '12px';
   viewer.innerHTML = '<p style="padding:20px;">Opening file...</p>';
   wrapper.classList.remove('hidden');
   editor.classList.add('hidden');
@@ -259,61 +268,114 @@ async function openFileViewer(fileId) {
       viewer.innerHTML = '';
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
-        const viewport = page.getViewport({ scale: 1.4 });
+        const viewport = page.getViewport({ scale: 1.5 });
         const canvas = document.createElement('canvas');
         canvas.width = viewport.width; canvas.height = viewport.height;
-        canvas.style.width = '100%'; canvas.style.marginBottom = '10px';
+        canvas.style.width = '100%'; canvas.style.marginBottom = '10px'; canvas.style.display = 'block';
         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
         viewer.appendChild(canvas);
       }
     } else if (file.ext === 'pptx' || file.ext === 'odp') {
-      // Extract clean readable text from every Slide XML inside PPTX ZIP!
+      // Visual PPTX Renderer: Extracts Slide Images + Colors + Text Layout!
       const zip = await JSZip.loadAsync(clonedBuffer);
       const slideFiles = Object.keys(zip.files)
         .filter(name => name.match(/^ppt\/slides\/slide\d+\.xml$/))
-        .sort((a, b) => {
-          const numA = parseInt(a.match(/slide(\d+)\.xml/)[1], 10);
-          const numB = parseInt(b.match(/slide(\d+)\.xml/)[1], 10);
-          return numA - numB;
-        });
+        .sort((a, b) => parseInt(a.match(/slide(\d+)/)[1], 10) - parseInt(b.match(/slide(\d+)/)[1], 10));
+
+      // Preload all embedded media images inside ppt/media/
+      const mediaMap = {};
+      for (const path of Object.keys(zip.files)) {
+        if (path.startsWith('ppt/media/')) {
+          const blob = await zip.files[path].async('blob');
+          mediaMap[path.replace('ppt/', '../')] = URL.createObjectURL(blob);
+          mediaMap[path] = URL.createObjectURL(blob);
+        }
+      }
 
       if (!slideFiles.length) {
         viewer.innerHTML = '<p>ఈ Presentation లో స్లైడ్స్ కనిపించలేదు.</p>';
       } else {
         let slidesHtml = '';
         for (let i = 0; i < slideFiles.length; i++) {
-          const xmlText = await zip.files[slideFiles[i]].async('string');
-          const parser = new DOMParser();
-          const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+          const slidePath = slideFiles[i];
+          const slideNum = slidePath.match(/slide(\d+)\.xml/)[1];
+          const xmlText = await zip.files[slidePath].async('string');
+          const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
+
+          // Find slide relationship file to match embedded images
+          let slideImages = [];
+          const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
+          if (zip.files[relsPath]) {
+            const relsXml = await zip.files[relsPath].async('string');
+            const relsDoc = new DOMParser().parseFromString(relsXml, 'application/xml');
+            for (const rel of relsDoc.getElementsByTagName('Relationship')) {
+              const target = rel.getAttribute('Target') || '';
+              if (target.includes('media/') && mediaMap[target]) {
+                slideImages.push(mediaMap[target]);
+              }
+            }
+          }
+
+          // Extract background hex color if defined
+          let bgStyle = '';
+          const srgb = xmlDoc.getElementsByTagName('a:srgbClr')[0];
+          if (srgb && srgb.getAttribute('val')) {
+            bgStyle = `background: #${srgb.getAttribute('val')};`;
+          }
+
+          // Extract title & body text paragraphs
           const paragraphs = xmlDoc.getElementsByTagName('a:p');
-          let slideLines = [];
+          let lines = [];
           for (const p of paragraphs) {
             const texts = p.getElementsByTagName('a:t');
             let line = '';
             for (const t of texts) line += t.textContent;
-            if (line.trim()) slideLines.push(line.trim());
+            if (line.trim()) lines.push(line.trim());
           }
-          slidesHtml += `
-            <div class="ppt-slide-card">
-              <div class="ppt-slide-badge">Slide ${i + 1} / ${slideFiles.length}</div>
-              <div class="ppt-slide-text">${escapeHtml(slideLines.join('\n') || '(Image / Graphic Slide)')}</div>
-            </div>
-          `;
+
+          const heading = lines[0] || `Slide ${i + 1}`;
+          const bodyText = lines.slice(1).join('\n');
+
+          if (slideImages.length > 0) {
+            const imgOnRight = i % 2 === 1;
+            const mediaHtml = `<div class="ppt-split-media"><img src="${slideImages[0]}" /></div>`;
+            const textHtml = `
+              <div class="ppt-split-content" style="${bgStyle}">
+                <div class="ppt-slide-heading">${escapeHtml(heading)}</div>
+                <div class="ppt-slide-body">${escapeHtml(bodyText)}</div>
+              </div>`;
+            slidesHtml += `
+              <div class="ppt-visual-slide">
+                <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
+                <div class="ppt-split-layout">
+                  ${imgOnRight ? textHtml + mediaHtml : mediaHtml + textHtml}
+                </div>
+              </div>`;
+          } else {
+            slidesHtml += `
+              <div class="ppt-visual-slide">
+                <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
+                <div class="ppt-full-content" style="${bgStyle}">
+                  <div class="ppt-slide-heading" style="font-size:17px;">${escapeHtml(heading)}</div>
+                  <div class="ppt-slide-body" style="font-size:12.5px;">${escapeHtml(bodyText)}</div>
+                </div>
+              </div>`;
+          }
         }
         viewer.innerHTML = slidesHtml;
       }
     } else if (file.ext === 'ppt') {
-      // Legacy binary .ppt readable text extraction
       const raw = new TextDecoder('utf-16le', { fatal: false }).decode(clonedBuffer);
       const matches = raw.match(/[\w\u0C00-\u0C7F ,.\-:;?!()]{4,}/g) || [];
-      viewer.innerHTML = `<div class="ppt-slide-card"><div class="ppt-slide-badge">PPT Content</div><div class="ppt-slide-text">${escapeHtml(matches.join('\n'))}</div></div>`;
+      viewer.innerHTML = `<div class="ppt-visual-slide"><div class="ppt-full-content"><div class="ppt-slide-body">${escapeHtml(matches.join('\n'))}</div></div></div>`;
     } else if (file.ext === 'docx') {
       const result = await mammoth.convertToHtml({ arrayBuffer: clonedBuffer });
+      viewer.style.background = '#fff';
       viewer.innerHTML = result.value || '<p>Empty Word Document</p>';
     } else if (file.ext === 'doc') {
       const rawText = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
       const cleanText = rawText.replace(/[^\x20-\x7E\n\r\t\u0C00-\u0C7F]/g, ' ');
-      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:sans-serif;">${escapeHtml(cleanText)}</pre>`;
+      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:sans-serif; background:#fff; padding:12px;">${escapeHtml(cleanText)}</pre>`;
     } else if (['xlsx', 'xls', 'csv', 'ods'].includes(file.ext)) {
       const workbook = XLSX.read(new Uint8Array(clonedBuffer), { type: 'array' });
       appState.currentExcelWorkbook = workbook;
@@ -325,19 +387,19 @@ async function openFileViewer(fileId) {
     } else if (['mp3', 'wav', 'ogg', 'm4a'].includes(file.ext)) {
       viewer.innerHTML = `<div style="padding:30px; text-align:center;"><h3>🎵 ${file.name}</h3><br><audio src="${blobUrl}" controls style="width:100%;"></audio></div>`;
     } else if (file.ext === 'md') {
+      viewer.style.background = '#fff';
       viewer.innerHTML = marked.parse(new TextDecoder().decode(clonedBuffer));
     } else if (file.ext === 'html' || file.ext === 'htm') {
       viewer.innerHTML = `<iframe src="${blobUrl}" style="width:100%; height:80vh; border:none;"></iframe>`;
     } else {
       const text = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
-      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
+      viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px; background:#fff; padding:12px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
     }
   } catch (err) {
     viewer.innerHTML = `<p style="color:red; padding:16px;">Preview Error: ${err.message}</p>`;
   }
 }
 
-// Render Excel in strict A, B, C... columns and 1, 2, 3... rows with Sheet Tabs
 function renderExcelSheet(sheetIndex) {
   const wb = appState.currentExcelWorkbook;
   if (!wb) return;
@@ -345,7 +407,6 @@ function renderExcelSheet(sheetIndex) {
   const sheetName = wb.SheetNames[sheetIndex];
   const sheet = wb.Sheets[sheetName];
 
-  // Convert sheet to 2D array preserving every blank cell position!
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
   const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 1);
 
@@ -918,7 +979,7 @@ function toggleFileMenu(e, id) {
 
 function closePlaylistModal() { document.getElementById('playlistModal').classList.add('hidden'); }
 function closeViewer() {
-  document.getElementById('viewerContent').style.padding = '14px';
+  document.getElementById('viewerContent').style.padding = '12px';
   document.getElementById('viewerModal').classList.add('hidden');
 }
 function setSyncDot(state) { document.getElementById('syncIndicator').className = 'sync-dot ' + state; }
