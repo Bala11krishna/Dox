@@ -136,23 +136,38 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   overflow: hidden; text-overflow: ellipsis; text-align: center;
 }
 
-/* Native Smooth Scroll + Clean Pinch Zoom Container */
+/* Always-Visible Vertical & Horizontal Scrollbars */
 .viewer-scroll-wrapper {
   flex: 1;
-  overflow: auto;
+  width: 100%;
+  overflow-x: scroll;
+  overflow-y: scroll;
   -webkit-overflow-scrolling: touch;
-  background: #e2e8f0;
-  touch-action: pan-x pan-y pinch-zoom;
+  background: #cbd5e1;
   position: relative;
 }
+.viewer-scroll-wrapper::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+.viewer-scroll-wrapper::-webkit-scrollbar-track {
+  background: #94a3b8;
+}
+.viewer-scroll-wrapper::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 5px;
+  border: 2px solid #94a3b8;
+}
+
 .viewer-zoom-target {
-  display: inline-block;
   min-width: 100%;
   min-height: 100%;
+  transform-origin: 0 0;
 }
 .viewer-body {
   padding: 12px;
-  background: #f1f5f9;
+  background: #e2e8f0;
   color: #111;
   min-height: 100%;
 }
@@ -185,57 +200,37 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 }
 .excel-grid-table tr:nth-child(even) td:not(.row-num) { background: #f8fafc; }
 
-/* Rich Visual PPTX Slide Cards (Like Visual Paradigm) */
-.ppt-visual-slide {
+/* True Original-Layout PPTX Slide Canvas */
+.ppt-true-slide {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
-  margin-bottom: 16px;
-  box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  margin-bottom: 14px;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.28);
   background: #0f172a;
   color: #ffffff;
-  border: 1px solid #334155;
 }
 .ppt-slide-num-pill {
-  position: absolute; top: 8px; right: 8px; z-index: 15;
-  background: rgba(0,0,0,0.55); color: #fff; font-size: 10px;
+  position: absolute; top: 6px; right: 6px; z-index: 30;
+  background: rgba(0,0,0,0.65); color: #fff; font-size: 10px;
   padding: 2px 8px; border-radius: 10px;
 }
-.ppt-bg-img {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover; z-index: 1; opacity: 0.92;
+.ppt-abs-img {
+  position: absolute;
+  object-fit: cover;
+  z-index: 2;
 }
-.ppt-split-layout {
-  position: relative; z-index: 2;
-  display: flex; width: 100%; height: 100%;
-}
-.ppt-split-media {
-  flex: 1; height: 100%; overflow: hidden;
-}
-.ppt-split-media img {
-  width: 100%; height: 100%; object-fit: cover;
-}
-.ppt-split-content {
-  flex: 1.15; padding: 14px 16px;
-  display: flex; flex-direction: column; justify-content: center;
-  background: linear-gradient(135deg, rgba(15,23,42,0.92), rgba(30,41,59,0.88));
-  overflow-y: auto;
-}
-.ppt-full-content {
-  position: relative; z-index: 2;
-  width: 100%; height: 100%; padding: 18px 20px;
-  display: flex; flex-direction: column; justify-content: center;
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-}
-.ppt-slide-heading {
-  font-size: 15px; font-weight: 700; color: #f8fafc;
-  margin-bottom: 8px; line-height: 1.3;
-}
-.ppt-slide-body {
-  font-size: 11.5px; color: #cbd5e1; line-height: 1.45;
-  white-space: pre-wrap;
+.ppt-abs-textbox {
+  position: absolute;
+  z-index: 5;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.28;
+  word-wrap: break-word;
 }
 
 .editor-textarea {
