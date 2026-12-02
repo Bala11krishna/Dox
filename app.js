@@ -75,11 +75,11 @@ async function dbDeleteFile(id) {
 }
 
 // ==========================================
-// SMOOTH TWO-FINGER PINCH ZOOM (NO SCROLL BLOCKING)
+// CLEAN BIDIRECTIONAL PINCH ZOOM (BOTH ZOOM IN & ZOOM OUT)
 // ==========================================
-let zoomScale = 1;
-let initialPinchDistance = null;
-let initialZoomScale = 1;
+let currentZoom = 1;
+let startPinchDist = 0;
+let startZoomLevel = 1;
 
 function setupPinchToZoom() {
   const wrapper = document.getElementById('viewerScrollWrapper');
@@ -87,47 +87,40 @@ function setupPinchToZoom() {
 
   wrapper.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
-      initialPinchDistance = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
+      startPinchDist = Math.hypot(
+        e.touches[0].pageX - e.touches[1].pageX,
+        e.touches[0].pageY - e.touches[1].pageY
       );
-      initialZoomScale = zoomScale;
+      startZoomLevel = currentZoom;
     }
   }, { passive: true });
 
   wrapper.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && initialPinchDistance) {
-      if (e.cancelable) e.preventDefault();
-      const currentDistance = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
+    if (e.touches.length === 2 && startPinchDist > 10) {
+      e.preventDefault();
+      const newDist = Math.hypot(
+        e.touches[0].pageX - e.touches[1].pageX,
+        e.touches[0].pageY - e.touches[1].pageY
       );
-      const nextScale = Math.min(Math.max(initialZoomScale * (currentDistance / initialPinchDistance), 0.7), 3.5);
-      const ratio = nextScale / zoomScale;
-
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-      const rect = wrapper.getBoundingClientRect();
-      const offsetX = midX - rect.left;
-      const offsetY = midY - rect.top;
-
-      zoomScale = nextScale;
-      target.style.zoom = zoomScale;
-
-      wrapper.scrollLeft = (wrapper.scrollLeft + offsetX) * ratio - offsetX;
-      wrapper.scrollTop = (wrapper.scrollTop + offsetY) * ratio - offsetY;
+      const scaleFactor = newDist / startPinchDist;
+      currentZoom = Math.min(Math.max(startZoomLevel * scaleFactor, 0.5), 4.0);
+      target.style.width = `${currentZoom * 100}%`;
     }
   }, { passive: false });
 
   wrapper.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) initialPinchDistance = null;
+    if (e.touches.length < 2) {
+      startPinchDist = 0;
+    }
   }, { passive: true });
 }
 
 function resetZoom() {
-  zoomScale = 1;
+  currentZoom = 1;
   const target = document.getElementById('viewerZoomTarget');
-  if (target) target.style.zoom = 1;
+  if (target) {
+    target.style.width = '100%';
+  }
 }
 
 // ==========================================
@@ -221,7 +214,7 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (Visual PPTX Slides + Excel Grid + PDF)
+// UNIVERSAL FILE VIEWER (True-Layout PPTX + Excel Grid + PDF)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -276,21 +269,34 @@ async function openFileViewer(fileId) {
         viewer.appendChild(canvas);
       }
     } else if (file.ext === 'pptx' || file.ext === 'odp') {
-      // Visual PPTX Renderer: Extracts Slide Images + Colors + Text Layout!
+      // True Coordinate PPTX Renderer: Reads exact slide dimensions, positions, images, and colors!
       const zip = await JSZip.loadAsync(clonedBuffer);
+
+      // 1. Read Presentation Slide Size (in EMUs, default 16:9 = 12192000 x 6858000)
+      let slideW = 12192000, slideH = 6858000;
+      if (zip.files['ppt/presentation.xml']) {
+        const presXml = await zip.files['ppt/presentation.xml'].async('string');
+        const presDoc = new DOMParser().parseFromString(presXml, 'application/xml');
+        const sldSz = presDoc.getElementsByTagName('p:sldSz')[0];
+        if (sldSz) {
+          slideW = parseInt(sldSz.getAttribute('cx') || slideW, 10);
+          slideH = parseInt(sldSz.getAttribute('cy') || slideH, 10);
+        }
+      }
+
+      // 2. Load ALL media files indexed by filename (e.g., image1.png)
+      const mediaByFilename = {};
+      for (const path of Object.keys(zip.files)) {
+        if (path.startsWith('ppt/media/')) {
+          const fname = path.split('/').pop();
+          const blob = await zip.files[path].async('blob');
+          mediaByFilename[fname] = URL.createObjectURL(blob);
+        }
+      }
+
       const slideFiles = Object.keys(zip.files)
         .filter(name => name.match(/^ppt\/slides\/slide\d+\.xml$/))
         .sort((a, b) => parseInt(a.match(/slide(\d+)/)[1], 10) - parseInt(b.match(/slide(\d+)/)[1], 10));
-
-      // Preload all embedded media images inside ppt/media/
-      const mediaMap = {};
-      for (const path of Object.keys(zip.files)) {
-        if (path.startsWith('ppt/media/')) {
-          const blob = await zip.files[path].async('blob');
-          mediaMap[path.replace('ppt/', '../')] = URL.createObjectURL(blob);
-          mediaMap[path] = URL.createObjectURL(blob);
-        }
-      }
 
       if (!slideFiles.length) {
         viewer.innerHTML = '<p>ఈ Presentation లో స్లైడ్స్ కనిపించలేదు.</p>';
@@ -302,72 +308,98 @@ async function openFileViewer(fileId) {
           const xmlText = await zip.files[slidePath].async('string');
           const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
 
-          // Find slide relationship file to match embedded images
-          let slideImages = [];
+          // Map rId -> media URL for this slide
+          const rIdToUrl = {};
           const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
           if (zip.files[relsPath]) {
             const relsXml = await zip.files[relsPath].async('string');
             const relsDoc = new DOMParser().parseFromString(relsXml, 'application/xml');
             for (const rel of relsDoc.getElementsByTagName('Relationship')) {
+              const id = rel.getAttribute('Id');
               const target = rel.getAttribute('Target') || '';
-              if (target.includes('media/') && mediaMap[target]) {
-                slideImages.push(mediaMap[target]);
-              }
+              const fname = target.split('/').pop();
+              if (mediaByFilename[fname]) rIdToUrl[id] = mediaByFilename[fname];
             }
           }
 
-          // Extract background hex color if defined
-          let bgStyle = '';
-          const srgb = xmlDoc.getElementsByTagName('a:srgbClr')[0];
-          if (srgb && srgb.getAttribute('val')) {
-            bgStyle = `background: #${srgb.getAttribute('val')};`;
+          // Slide Background Color
+          let slideBg = '#0f172a';
+          const bgEl = xmlDoc.getElementsByTagName('p:bg')[0];
+          if (bgEl) {
+            const clr = bgEl.getElementsByTagName('a:srgbClr')[0];
+            if (clr && clr.getAttribute('val')) slideBg = '#' + clr.getAttribute('val');
           }
 
-          // Extract title & body text paragraphs
-          const paragraphs = xmlDoc.getElementsByTagName('a:p');
-          let lines = [];
-          for (const p of paragraphs) {
-            const texts = p.getElementsByTagName('a:t');
-            let line = '';
-            for (const t of texts) line += t.textContent;
-            if (line.trim()) lines.push(line.trim());
+          let elementsHtml = '';
+
+          // 3. Render every Picture (<p:pic>) at its exact X, Y, Width, Height %
+          for (const pic of xmlDoc.getElementsByTagName('p:pic')) {
+            const blip = pic.getElementsByTagName('a:blip')[0];
+            const rId = blip ? blip.getAttribute('r:embed') : null;
+            const imgUrl = rId ? rIdToUrl[rId] : null;
+            const off = pic.getElementsByTagName('a:off')[0];
+            const ext = pic.getElementsByTagName('a:ext')[0];
+            if (imgUrl && off && ext) {
+              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 100;
+              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 100;
+              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 100;
+              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 100;
+              elementsHtml += `<img src="${imgUrl}" class="ppt-abs-img" style="left:${left}%; top:${top}%; width:${width}%; height:${height}%;" />`;
+            }
           }
 
-          const heading = lines[0] || `Slide ${i + 1}`;
-          const bodyText = lines.slice(1).join('\n');
+          // 4. Render every Shape / Textbox (<p:sp>) at its exact X, Y, Width, Height %
+          for (const sp of xmlDoc.getElementsByTagName('p:sp')) {
+            const off = sp.getElementsByTagName('a:off')[0];
+            const ext = sp.getElementsByTagName('a:ext')[0];
+            const paragraphs = sp.getElementsByTagName('a:p');
+            let paraHtml = '';
+            let hasText = false;
 
-          if (slideImages.length > 0) {
-            const imgOnRight = i % 2 === 1;
-            const mediaHtml = `<div class="ppt-split-media"><img src="${slideImages[0]}" /></div>`;
-            const textHtml = `
-              <div class="ppt-split-content" style="${bgStyle}">
-                <div class="ppt-slide-heading">${escapeHtml(heading)}</div>
-                <div class="ppt-slide-body">${escapeHtml(bodyText)}</div>
-              </div>`;
-            slidesHtml += `
-              <div class="ppt-visual-slide">
-                <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
-                <div class="ppt-split-layout">
-                  ${imgOnRight ? textHtml + mediaHtml : mediaHtml + textHtml}
-                </div>
-              </div>`;
-          } else {
-            slidesHtml += `
-              <div class="ppt-visual-slide">
-                <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
-                <div class="ppt-full-content" style="${bgStyle}">
-                  <div class="ppt-slide-heading" style="font-size:17px;">${escapeHtml(heading)}</div>
-                  <div class="ppt-slide-body" style="font-size:12.5px;">${escapeHtml(bodyText)}</div>
-                </div>
-              </div>`;
+            for (const p of paragraphs) {
+              const runs = p.getElementsByTagName('a:r');
+              let lineHtml = '';
+              for (const r of runs) {
+                const tEl = r.getElementsByTagName('a:t')[0];
+                if (!tEl || !tEl.textContent) continue;
+                hasText = true;
+                const rPr = r.getElementsByTagName('a:rPr')[0];
+                let color = '#f8fafc';
+                let fontSizePx = 10;
+                let bold = '';
+                if (rPr) {
+                  const sz = rPr.getAttribute('sz');
+                  if (sz) fontSizePx = Math.max(7, Math.min(22, (parseInt(sz, 10) / 100) * 0.48));
+                  if (rPr.getAttribute('b') === '1') bold = 'font-weight:700;';
+                  const srgb = rPr.getElementsByTagName('a:srgbClr')[0];
+                  if (srgb && srgb.getAttribute('val')) color = '#' + srgb.getAttribute('val');
+                }
+                lineHtml += `<span style="color:${color}; font-size:${fontSizePx}px; ${bold}">${escapeHtml(tEl.textContent)}</span>`;
+              }
+              if (lineHtml) paraHtml += `<div>${lineHtml}</div>`;
+            }
+
+            if (hasText && off && ext) {
+              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 100;
+              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 100;
+              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 100;
+              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 100;
+              elementsHtml += `<div class="ppt-abs-textbox" style="left:${left}%; top:${top}%; width:${width}%; height:${height}%;">${paraHtml}</div>`;
+            }
           }
+
+          slidesHtml += `
+            <div class="ppt-true-slide" style="background:${slideBg};">
+              <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
+              ${elementsHtml}
+            </div>`;
         }
         viewer.innerHTML = slidesHtml;
       }
     } else if (file.ext === 'ppt') {
       const raw = new TextDecoder('utf-16le', { fatal: false }).decode(clonedBuffer);
       const matches = raw.match(/[\w\u0C00-\u0C7F ,.\-:;?!()]{4,}/g) || [];
-      viewer.innerHTML = `<div class="ppt-visual-slide"><div class="ppt-full-content"><div class="ppt-slide-body">${escapeHtml(matches.join('\n'))}</div></div></div>`;
+      viewer.innerHTML = `<div style="background:#fff; padding:14px; white-space:pre-wrap;">${escapeHtml(matches.join('\n'))}</div>`;
     } else if (file.ext === 'docx') {
       const result = await mammoth.convertToHtml({ arrayBuffer: clonedBuffer });
       viewer.style.background = '#fff';
@@ -381,7 +413,7 @@ async function openFileViewer(fileId) {
       appState.currentExcelWorkbook = workbook;
       renderExcelSheet(0);
     } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico'].includes(file.ext)) {
-      viewer.innerHTML = `<img src="${blobUrl}" style="max-width:100%; display:block; margin:auto;"/>`;
+      viewer.innerHTML = `<img src="${blobUrl}" style="width:100%; display:block; margin:auto;"/>`;
     } else if (['mp4', 'webm', 'mkv', 'mov'].includes(file.ext)) {
       viewer.innerHTML = `<video src="${blobUrl}" controls style="width:100%; max-height:80vh;"></video>`;
     } else if (['mp3', 'wav', 'ogg', 'm4a'].includes(file.ext)) {
