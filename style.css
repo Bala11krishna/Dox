@@ -1,0 +1,262 @@
+:root {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --accent: #ef4444;
+  --convert-green: #2d6a1e;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --border: #334155;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+body { background: var(--bg); color: var(--text); padding-bottom: 78px; }
+.hidden { display: none !important; }
+
+/* Header */
+.app-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 100;
+}
+.logo-area { display: flex; align-items: center; gap: 10px; }
+.header-logo { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; }
+.logo-area h1 { font-size: 20px; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+.sync-dot.ok { background: #10b981; }
+.sync-dot.syncing { background: #f59e0b; }
+
+button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; font-weight: 600; }
+.btn-primary { background: var(--accent); color: white; }
+.btn-secondary { background: #334155; color: white; }
+.btn-success { background: #10b981; color: white; }
+.btn-danger { background: #dc2626; color: white; }
+.icon-btn { background: transparent; color: var(--text); font-size: 22px; padding: 4px 10px; }
+
+/* Dropdown */
+.dropdown { position: relative; display: inline-block; }
+.dropdown-content {
+  display: none; position: absolute; right: 0; top: 38px;
+  background: #1e293b; border: 1px solid var(--border); border-radius: 8px;
+  min-width: 220px; box-shadow: 0 10px 25px rgba(0,0,0,0.6); z-index: 250;
+}
+.dropdown-content.show { display: flex; flex-direction: column; }
+.dropdown-content button {
+  background: transparent; color: var(--text); text-align: left;
+  padding: 12px 14px; border-bottom: 1px solid var(--border); border-radius: 0;
+}
+
+/* Folders Horizontal Bar */
+.folders-bar {
+  display: flex; gap: 8px; padding: 12px 14px; overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+.folder-chip {
+  background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+  border-radius: 20px; padding: 6px 14px; white-space: nowrap; font-size: 13px;
+}
+.folder-chip.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+/* File & Playlist Cards */
+.section-header-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 16px; border-bottom: 1px solid var(--border);
+}
+.file-list-container { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.file-card {
+  display: flex; justify-content: space-between; align-items: center;
+  background: var(--surface); padding: 12px 14px; border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.file-info { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+.ext-badge {
+  background: #334155; color: #38bdf8; font-size: 11px; font-weight: bold;
+  padding: 6px 8px; border-radius: 6px; text-transform: uppercase; min-width: 48px; text-align: center;
+  flex-shrink: 0;
+}
+.file-meta { min-width: 0; flex: 1; }
+.file-meta h4 { font-size: 14px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-meta span { font-size: 11px; color: var(--muted); }
+
+/* Bottom Navigation Bar */
+.bottom-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; height: 64px;
+  background: var(--surface); border-top: 1px solid var(--border);
+  display: flex; justify-content: space-around; align-items: center; z-index: 150;
+}
+.nav-item {
+  background: transparent; color: var(--muted); display: flex; flex-direction: column;
+  align-items: center; gap: 3px; padding: 6px 10px; border-radius: 8px; flex: 1;
+}
+.nav-item.active { color: var(--accent); }
+.nav-icon { font-size: 20px; }
+.nav-label { font-size: 11px; font-weight: 600; }
+
+/* Converter UI */
+.converter-hero { background: var(--convert-green); padding: 22px 16px; text-align: center; color: white; }
+.converter-hero h2 { font-size: 20px; margin-bottom: 4px; }
+.converter-hero p { font-size: 13px; opacity: 0.9; margin-bottom: 14px; }
+.convert-selector-row { display: flex; justify-content: center; align-items: center; gap: 10px; }
+.convert-label { font-size: 16px; font-weight: bold; }
+.convert-dropdown {
+  background: white; color: #111; font-weight: 700; font-size: 14px;
+  padding: 9px 14px; border-radius: 6px; min-width: 115px;
+}
+.converter-workspace { padding: 16px; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.upload-dropzone {
+  border: 2px dashed #475569; background: var(--surface); border-radius: 12px;
+  padding: 24px 14px; text-align: center; cursor: pointer;
+}
+.upload-icon { font-size: 30px; margin-bottom: 6px; }
+.btn-convert-action { background: #2d6a1e; color: white; padding: 13px; font-size: 15px; border-radius: 8px; }
+.result-box { background: #1e293b; border: 1px solid #10b981; padding: 14px; border-radius: 10px; text-align: center; }
+.result-box p { color: #10b981; font-weight: bold; margin-bottom: 10px; }
+.result-actions { display: flex; gap: 10px; justify-content: center; }
+
+/* Modals */
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; z-index: 300; }
+.modal-box {
+  background: var(--surface); margin: auto; padding: 20px; border-radius: 12px;
+  width: 92%; max-width: 420px; display: flex; flex-direction: column; gap: 10px;
+}
+.modal-box input, .styled-select {
+  padding: 10px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg); color: white; font-size: 14px;
+}
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+
+/* Viewer Header */
+.viewer-top-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+  width: 100%; flex-shrink: 0;
+}
+.back-btn-fixed, .close-btn-fixed, .viewer-tools { flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+.viewer-title-ellipsis {
+  flex: 1; min-width: 0; font-size: 14px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: center;
+}
+
+/* Always-Visible Vertical & Horizontal Scrollbars */
+.viewer-scroll-wrapper {
+  flex: 1;
+  width: 100%;
+  overflow-x: scroll;
+  overflow-y: scroll;
+  -webkit-overflow-scrolling: touch;
+  background: #cbd5e1;
+  position: relative;
+}
+.viewer-scroll-wrapper::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+.viewer-scroll-wrapper::-webkit-scrollbar-track {
+  background: #94a3b8;
+}
+.viewer-scroll-wrapper::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 5px;
+  border: 2px solid #94a3b8;
+}
+
+.viewer-zoom-target {
+  min-width: 100%;
+  min-height: 100%;
+  transform-origin: 0 0;
+}
+.viewer-body {
+  padding: 12px;
+  background: #e2e8f0;
+  color: #111;
+  min-height: 100%;
+}
+
+/* Excel Proper Table Grid & Sheet Tabs */
+.excel-tabs {
+  display: flex; gap: 6px; padding: 8px; background: #1e293b;
+  overflow-x: auto; position: sticky; left: 0; top: 0; z-index: 20;
+}
+.excel-tab-btn {
+  background: #334155; color: #cbd5e1; padding: 6px 12px;
+  border-radius: 6px; font-size: 12px; white-space: nowrap;
+}
+.excel-tab-btn.active { background: #10b981; color: white; }
+
+.excel-grid-table {
+  border-collapse: collapse; width: max-content; min-width: 100%;
+  font-size: 13px; background: #fff; color: #0f172a;
+}
+.excel-grid-table th {
+  background: #e2e8f0; color: #334155; font-weight: 700;
+  border: 1px solid #94a3b8; padding: 6px 10px; text-align: center;
+}
+.excel-grid-table td {
+  border: 1px solid #cbd5e1; padding: 6px 10px;
+  white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis;
+}
+.excel-grid-table td.row-num {
+  background: #f1f5f9; color: #64748b; font-weight: 600; text-align: center;
+}
+.excel-grid-table tr:nth-child(even) td:not(.row-num) { background: #f8fafc; }
+
+/* True Original-Layout PPTX Slide Canvas */
+.ppt-true-slide {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.28);
+  background: #0f172a;
+  color: #ffffff;
+}
+.ppt-slide-num-pill {
+  position: absolute; top: 6px; right: 6px; z-index: 30;
+  background: rgba(0,0,0,0.65); color: #fff; font-size: 10px;
+  padding: 2px 8px; border-radius: 10px;
+}
+.ppt-abs-img {
+  position: absolute;
+  object-fit: cover;
+  z-index: 2;
+}
+.ppt-abs-textbox {
+  position: absolute;
+  z-index: 5;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.28;
+  word-wrap: break-word;
+}
+
+.editor-textarea {
+  flex: 1; width: 100%; background: #0b1120; color: #e2e8f0;
+  font-family: monospace; font-size: 14px; padding: 16px; border: none; resize: none;
+}
+
+/* Custom Save Dialog */
+.save-dialog-box {
+  background: #ffffff; color: #1e293b; margin: auto; padding: 20px;
+  border-radius: 10px; width: 92%; max-width: 420px; display: flex; flex-direction: column; gap: 16px;
+}
+.save-dialog-header { font-size: 16px; font-weight: 700; color: #2d6a1e; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; }
+.save-input-row { display: flex; align-items: center; gap: 6px; position: relative; }
+.save-input-row input {
+  border: none; border-bottom: 2px solid #94a3b8; background: transparent;
+  color: #0f172a; font-size: 16px; padding: 6px 4px; outline: none;
+}
+#saveBaseNameInput { flex: 1; min-width: 80px; }
+.ext-autocomplete-wrapper { position: relative; width: 95px; }
+#saveExtInput { width: 100%; font-weight: 600; }
+.ext-suggestions {
+  position: absolute; top: 36px; right: 0; width: 150px; max-height: 200px;
+  overflow-y: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; z-index: 500;
+}
+.ext-suggestion-item { padding: 10px 14px; font-size: 14px; color: #1e293b; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+.save-dialog-actions { display: flex; justify-content: flex-end; gap: 18px; }
+.btn-text-cancel { background: transparent; color: #64748b; font-weight: 700; }
+.btn-text-save { background: transparent; color: #10b981; font-weight: 700; }
