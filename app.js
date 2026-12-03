@@ -317,7 +317,7 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (Rich Excel + Non-Overlapping PPTX + Clean DOCX)
+// UNIVERSAL FILE VIEWER (Collision-Free PPTX + Cell-Exact Excel + Clean DOCX)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -439,7 +439,7 @@ async function openFileViewer(fileId) {
 
           let elementsHtml = '';
 
-          // Render Raster Pictures (<p:pic>)
+          // 1. Render Pictures (<p:pic>)
           for (const pic of xmlDoc.getElementsByTagName('p:pic')) {
             const blip = pic.getElementsByTagName('a:blip')[0];
             const rId = blip ? blip.getAttribute('r:embed') : null;
@@ -455,7 +455,8 @@ async function openFileViewer(fileId) {
             }
           }
 
-          // Render Shapes & Textboxes (<p:sp>) without text overlapping!
+          // 2. Collect all Text Shapes & Sort Top-to-Bottom to prevent any overlapping!
+          const textBoxes = [];
           for (const sp of xmlDoc.getElementsByTagName('p:sp')) {
             const off = sp.getElementsByTagName('a:off')[0];
             const ext = sp.getElementsByTagName('a:ext')[0];
@@ -487,27 +488,49 @@ async function openFileViewer(fileId) {
                 hasText = true;
                 const rPr = r.getElementsByTagName('a:rPr')[0];
                 let color = '#f8fafc';
-                let fontSizePx = 15;
+                let fontSizePx = 14;
                 let bold = '';
                 if (rPr) {
                   const sz = rPr.getAttribute('sz');
-                  if (sz) fontSizePx = Math.max(11, Math.min(36, (parseInt(sz, 10) / 100) * 0.92));
+                  // Compact font scale (0.80x) ensures multi-line headings never overflow into body text!
+                  if (sz) fontSizePx = Math.max(10.5, Math.min(32, (parseInt(sz, 10) / 100) * 0.80));
                   if (rPr.getAttribute('b') === '1') bold = 'font-weight:700;';
                   const srgb = rPr.getElementsByTagName('a:srgbClr')[0];
                   if (srgb && srgb.getAttribute('val')) color = '#' + srgb.getAttribute('val');
                 }
-                lineHtml += `<span style="color:${color}; font-size:${fontSizePx}px; ${bold}">${escapeHtml(tEl.textContent)}</span>`;
+                lineHtml += `<span style="color:${color}; font-size:${fontSizePx}px; line-height:1.15; ${bold}">${escapeHtml(tEl.textContent)}</span>`;
               }
               if (lineHtml) paraHtml += `<div style="margin-bottom:2px;">${lineHtml}</div>`;
             }
 
             if ((hasText || shapeStyle) && off && ext) {
-              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 960;
-              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 540;
-              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 960;
-              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 540;
-              elementsHtml += `<div class="ppt-abs-textbox" style="left:${left}px; top:${top}px; width:${width}px; height:${height}px; ${shapeStyle}">${paraHtml}</div>`;
+              textBoxes.push({
+                left: (parseInt(off.getAttribute('x'), 10) / slideW) * 960,
+                top: (parseInt(off.getAttribute('y'), 10) / slideH) * 540,
+                width: (parseInt(ext.getAttribute('cx'), 10) / slideW) * 960,
+                height: (parseInt(ext.getAttribute('cy'), 10) / slideH) * 540,
+                shapeStyle,
+                paraHtml,
+                hasText
+              });
             }
+          }
+
+          // Sort top-to-bottom and push down any box that collides with a box above it
+          textBoxes.sort((a, b) => a.top - b.top);
+          for (let idx = 0; idx < textBoxes.length; idx++) {
+            const box = textBoxes[idx];
+            if (box.hasText) {
+              for (let prev = 0; prev < idx; prev++) {
+                const above = textBoxes[prev];
+                if (!above.hasText) continue;
+                const horizOverlap = box.left < (above.left + above.width - 15) && (box.left + box.width - 15) > above.left;
+                if (horizOverlap && box.top >= above.top && box.top < above.top + 36) {
+                  box.top = above.top + 38;
+                }
+              }
+            }
+            elementsHtml += `<div class="ppt-abs-textbox" style="left:${box.left}px; top:${box.top}px; width:${box.width}px; min-height:${box.height}px; ${box.shapeStyle}">${box.paraHtml}</div>`;
           }
 
           slidesHtml += `
@@ -524,7 +547,6 @@ async function openFileViewer(fileId) {
       const matches = raw.match(/[\w\u0C00-\u0C7F ,.\-:;?!()]{4,}/g) || [];
       viewer.innerHTML = `<div class="docx-paper-sheet" style="white-space:pre-wrap;">${escapeHtml(matches.join('\n'))}</div>`;
     } else if (file.ext === 'docx') {
-      // Clean A4 Paper Sheet styling with responsive images (Fixes 6th Image!)
       const result = await mammoth.convertToHtml({ arrayBuffer: clonedBuffer });
       viewer.innerHTML = `<div class="docx-paper-sheet">${result.value || '<p>Empty Word Document</p>'}</div>`;
     } else if (file.ext === 'doc') {
@@ -532,7 +554,6 @@ async function openFileViewer(fileId) {
       const cleanText = rawText.replace(/[^\x20-\x7E\n\r\t\u0C00-\u0C7F]/g, ' ');
       viewer.innerHTML = `<div class="docx-paper-sheet" style="white-space:pre-wrap;">${escapeHtml(cleanText)}</div>`;
     } else if (['xlsx', 'xls', 'csv', 'ods'].includes(file.ext)) {
-      // Read cellStyles=true to keep original Excel background colors, font colors, and merged cells!
       const workbook = XLSX.read(new Uint8Array(clonedBuffer), { type: 'array', cellStyles: true });
       appState.currentExcelWorkbook = workbook;
       appState.currentExcelZip = file.ext === 'xlsx' ? await JSZip.loadAsync(clonedBuffer) : null;
@@ -562,7 +583,7 @@ async function openFileViewer(fileId) {
 }
 
 // ==========================================
-// RICH EXCEL RENDERER (MERGED CELLS + CELL COLORS + EMBEDDED IMAGES)
+// EXACT-CELL EXCEL RENDERER (MEASURES REAL CELL OFFSETS FOR IMAGES)
 // ==========================================
 async function renderExcelSheet(sheetIndex) {
   const wb = appState.currentExcelWorkbook;
@@ -575,7 +596,6 @@ async function renderExcelSheet(sheetIndex) {
   const range = XLSX.utils.decode_range(ref);
   const merges = sheet['!merges'] || [];
 
-  // Map merged cells (skip covered cells, set rowspan/colspan on top-left cell)
   const mergeStartMap = {};
   const skipCellSet = new Set();
   for (const m of merges) {
@@ -590,57 +610,18 @@ async function renderExcelSheet(sheetIndex) {
     }
   }
 
-  // Extract embedded floating images from xl/drawings/drawing{sheetIndex+1}.xml
-  let floatingImgsHtml = '';
-  if (appState.currentExcelZip) {
-    try {
-      const zip = appState.currentExcelZip;
-      const drawingPath = `xl/drawings/drawing${sheetIndex + 1}.xml`;
-      const relsPath = `xl/drawings/_rels/drawing${sheetIndex + 1}.xml.rels`;
-      if (zip.files[drawingPath] && zip.files[relsPath]) {
-        const relsDoc = new DOMParser().parseFromString(await zip.files[relsPath].async('string'), 'application/xml');
-        const rIdMap = {};
-        for (const rel of relsDoc.getElementsByTagName('Relationship')) {
-          const fname = (rel.getAttribute('Target') || '').split('/').pop();
-          const mediaFile = zip.files[`xl/media/${fname}`];
-          if (mediaFile) {
-            rIdMap[rel.getAttribute('Id')] = URL.createObjectURL(await mediaFile.async('blob'));
-          }
-        }
-        const drawDoc = new DOMParser().parseFromString(await zip.files[drawingPath].async('string'), 'application/xml');
-        for (const anchor of drawDoc.getElementsByTagName('xdr:twoCellAnchor')) {
-          const from = anchor.getElementsByTagName('xdr:from')[0];
-          const to = anchor.getElementsByTagName('xdr:to')[0];
-          const blip = anchor.getElementsByTagName('a:blip')[0];
-          const rId = blip ? blip.getAttribute('r:embed') : null;
-          if (from && to && rId && rIdMap[rId]) {
-            const c1 = parseInt(from.getElementsByTagName('xdr:col')[0].textContent, 10);
-            const r1 = parseInt(from.getElementsByTagName('xdr:row')[0].textContent, 10);
-            const c2 = parseInt(to.getElementsByTagName('xdr:col')[0].textContent, 10);
-            const r2 = parseInt(to.getElementsByTagName('xdr:row')[0].textContent, 10);
-            const leftPx = 36 + c1 * 72;
-            const topPx = 26 + r1 * 24;
-            const wPx = Math.max(40, (c2 - c1) * 72);
-            const hPx = Math.max(40, (r2 - r1) * 24);
-            floatingImgsHtml += `<img src="${rIdMap[rId]}" class="excel-floating-img" style="left:${leftPx}px; top:${topPx}px; width:${wPx}px; height:${hPx}px;" />`;
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
   let tabsHtml = `<div class="excel-tabs">` +
     wb.SheetNames.map((name, idx) => `<button class="excel-tab-btn ${idx === sheetIndex ? 'active' : ''}" onclick="renderExcelSheet(${idx})">${escapeHtml(name)}</button>`).join('') +
     `</div>`;
 
-  let tableHtml = `<div class="excel-sheet-canvas">${floatingImgsHtml}<table class="excel-grid-table"><thead><tr><th>#</th>`;
+  let tableHtml = `<div id="excelSheetCanvas" class="excel-sheet-canvas"><table id="excelGridTable" class="excel-grid-table"><thead><tr><th>#</th>`;
   for (let c = range.s.c; c <= range.e.c; c++) {
-    tableHtml += `<th>${XLSX.utils.encode_col(c)}</th>`;
+    tableHtml += `<th data-col="${c}">${XLSX.utils.encode_col(c)}</th>`;
   }
   tableHtml += `</tr></thead><tbody>`;
 
   for (let r = range.s.r; r <= range.e.r; r++) {
-    tableHtml += `<tr><td class="row-num">${r + 1}</td>`;
+    tableHtml += `<tr data-row="${r}"><td class="row-num">${r + 1}</td>`;
     for (let c = range.s.c; c <= range.e.c; c++) {
       if (skipCellSet.has(`${r},${c}`)) continue;
       const addr = XLSX.utils.encode_cell({ r, c });
@@ -665,8 +646,10 @@ async function renderExcelSheet(sheetIndex) {
       }
 
       const mergeInfo = mergeStartMap[`${r},${c}`];
-      const mergeAttrs = mergeInfo ? ` rowspan="${mergeInfo.rowspan}" colspan="${mergeInfo.colspan}" style="text-align:center; ${styleStr}"` : (styleStr ? ` style="${styleStr}"` : '');
-      tableHtml += `<td${mergeAttrs}>${escapeHtml(val)}</td>`;
+      const mergeAttrs = mergeInfo
+        ? ` rowspan="${mergeInfo.rowspan}" colspan="${mergeInfo.colspan}" style="text-align:center; ${styleStr}"`
+        : (styleStr ? ` style="${styleStr}"` : '');
+      tableHtml += `<td data-r="${r}" data-c="${c}"${mergeAttrs}>${escapeHtml(val)}</td>`;
     }
     tableHtml += `</tr>`;
   }
@@ -675,6 +658,71 @@ async function renderExcelSheet(sheetIndex) {
   viewer.style.padding = '0';
   viewer.style.background = '#fff';
   viewer.innerHTML = tabsHtml + tableHtml;
+
+  // Measure REAL rendered column X & row Y positions to place embedded images accurately!
+  if (appState.currentExcelZip) {
+    try {
+      const zip = appState.currentExcelZip;
+      const drawingPath = `xl/drawings/drawing${sheetIndex + 1}.xml`;
+      const relsPath = `xl/drawings/_rels/drawing${sheetIndex + 1}.xml.rels`;
+      if (zip.files[drawingPath] && zip.files[relsPath]) {
+        const relsDoc = new DOMParser().parseFromString(await zip.files[relsPath].async('string'), 'application/xml');
+        const rIdMap = {};
+        for (const rel of relsDoc.getElementsByTagName('Relationship')) {
+          const fname = (rel.getAttribute('Target') || '').split('/').pop();
+          const mediaFile = zip.files[`xl/media/${fname}`];
+          if (mediaFile) {
+            rIdMap[rel.getAttribute('Id')] = URL.createObjectURL(await mediaFile.async('blob'));
+          }
+        }
+
+        const canvasEl = document.getElementById('excelSheetCanvas');
+        const thEls = canvasEl.querySelectorAll('th[data-col]');
+        const trEls = canvasEl.querySelectorAll('tr[data-row]');
+        const colLeftMap = {}, colWidthMap = {};
+        thEls.forEach(th => {
+          const colIdx = parseInt(th.getAttribute('data-col'), 10);
+          colLeftMap[colIdx] = th.offsetLeft;
+          colWidthMap[colIdx] = th.offsetWidth;
+        });
+        const rowTopMap = {}, rowHeightMap = {};
+        trEls.forEach(tr => {
+          const rowIdx = parseInt(tr.getAttribute('data-row'), 10);
+          rowTopMap[rowIdx] = tr.offsetTop;
+          rowHeightMap[rowIdx] = tr.offsetHeight;
+        });
+
+        const drawDoc = new DOMParser().parseFromString(await zip.files[drawingPath].async('string'), 'application/xml');
+        for (const anchor of drawDoc.getElementsByTagName('xdr:twoCellAnchor')) {
+          const from = anchor.getElementsByTagName('xdr:from')[0];
+          const to = anchor.getElementsByTagName('xdr:to')[0];
+          const blip = anchor.getElementsByTagName('a:blip')[0];
+          const rId = blip ? blip.getAttribute('r:embed') : null;
+          if (from && to && rId && rIdMap[rId]) {
+            const c1 = parseInt(from.getElementsByTagName('xdr:col')[0].textContent, 10);
+            const r1 = parseInt(from.getElementsByTagName('xdr:row')[0].textContent, 10);
+            const c2 = parseInt(to.getElementsByTagName('xdr:col')[0].textContent, 10);
+            const r2 = parseInt(to.getElementsByTagName('xdr:row')[0].textContent, 10);
+
+            const x1 = (colLeftMap[c1] || 36) + 2;
+            const y1 = (rowTopMap[r1] || 26) + 2;
+            const x2 = (colLeftMap[c2] !== undefined ? colLeftMap[c2] : (x1 + 70));
+            const y2 = (rowTopMap[r2] !== undefined ? rowTopMap[r2] : (y1 + 70));
+
+            const imgEl = document.createElement('img');
+            imgEl.src = rIdMap[rId];
+            imgEl.className = 'excel-floating-img';
+            imgEl.style.left = x1 + 'px';
+            imgEl.style.top = y1 + 'px';
+            imgEl.style.width = Math.max(36, x2 - x1 - 4) + 'px';
+            imgEl.style.height = Math.max(36, y2 - y1 - 4) + 'px';
+            canvasEl.appendChild(imgEl);
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
   setTimeout(captureBaseDimensions, 100);
 }
 
