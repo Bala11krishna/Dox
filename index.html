@@ -2,12 +2,12 @@
 <html lang="te">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Dox</title>
   <link rel="icon" type="image/png" href="logo.png?v=3" />
   <link rel="apple-touch-icon" href="logo.png?v=3" />
   <link rel="manifest" href="manifest.json?v=3" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <!-- Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -144,7 +144,7 @@
     </button>
   </nav>
 
-  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL (Fixed Back/Close + Pinch Zoom + Scrollbars) -->
+  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL -->
   <div id="viewerModal" class="modal hidden">
     <div class="modal-header viewer-top-bar">
       <button class="btn-secondary back-btn-fixed" onclick="closeViewer()">⬅️ Back</button>
@@ -155,11 +155,22 @@
         <button class="btn-danger close-btn-fixed" onclick="closeViewer()">✕</button>
       </div>
     </div>
+
     <div id="viewerScrollWrapper" class="viewer-scroll-wrapper">
-      <div id="viewerZoomTarget" class="viewer-zoom-target">
-        <div id="viewerContent" class="viewer-body"></div>
+      <div id="viewerZoomSpacer" class="viewer-zoom-spacer">
+        <div id="viewerZoomTarget" class="viewer-zoom-target">
+          <div id="viewerContent" class="viewer-body"></div>
+        </div>
+      </div>
+
+      <!-- Floating Page Counter & Fast Draggable Scroll Handle (Like Image 2) -->
+      <div id="pageCounterPill" class="page-counter-pill hidden">1 / 1</div>
+      <div id="fastScrollThumb" class="fast-scroll-thumb" title="Drag to scroll fast">
+        <span>▲</span>
+        <span>▼</span>
       </div>
     </div>
+
     <textarea id="editorArea" class="editor-textarea hidden" placeholder="ఇక్కడ రాయండి..."></textarea>
   </div>
 
@@ -227,6 +238,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
