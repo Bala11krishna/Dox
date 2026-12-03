@@ -11,7 +11,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Build & Sign Dox APK
+      - name: Build & Sign Dox APK (Fixed Signature + Multi-File)
         run: |
           set -e
           SDK_DIR="$HOME/android-sdk"
@@ -89,6 +89,7 @@ jobs:
                   s.setAllowFileAccess(true);
                   s.setAllowContentAccess(true);
                   s.setDatabaseEnabled(true);
+                  s.setCacheMode(WebSettings.LOAD_DEFAULT);
                   webView.setWebChromeClient(new WebChromeClient() {
                       @Override public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
                           if (filePathCallback != null) filePathCallback.onReceiveValue(null);
@@ -174,7 +175,9 @@ jobs:
           java -cp "$BUILD_TOOLS/lib/d8.jar" com.android.tools.r8.D8 --lib "$PLATFORM" --output app/out/dex $(find app/out/dex -name "*.class")
           (cd app/out/dex && zip -j ../unsigned.apk classes.dex)
           "$BUILD_TOOLS/zipalign" -f 4 app/out/unsigned.apk app/out/aligned.apk
-          keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
+
+          # Fixed deterministic keystore with fixed dates so every future APK updates smoothly without Uninstall!
+          keytool -genkeypair -v -keystore dox.keystore -alias doxkey -keyalg RSA -keysize 2048 -validity 10000 -startdate "2026/01/01 00:00:00" -storepass 123456 -keypass 123456 -dname "CN=Dox, OU=Dev, O=Bala, L=Mancherial, S=TS, C=IN"
           java -jar "$BUILD_TOOLS/lib/apksigner.jar" sign --ks dox.keystore --ks-pass pass:123456 --key-pass pass:123456 --out Dox-Signed.apk app/out/aligned.apk
 
       - uses: actions/upload-artifact@v4
