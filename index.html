@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" href="logo.png?v=3" />
   <link rel="apple-touch-icon" href="logo.png?v=3" />
   <link rel="manifest" href="manifest.json?v=3" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <!-- Libraries -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -40,14 +40,14 @@
     <div class="file-list-container" id="fileListContainer"></div>
   </main>
 
-  <!-- VIEW 2: FILE CONVERTER -->
+  <!-- VIEW 2: MULTI-FILE CONVERTER -->
   <section id="viewConvert" class="main-content hidden">
     <div class="converter-hero">
       <h2>File Converter</h2>
-      <p>Select source and target formats:</p>
+      <p>Select multiple files or images & target format:</p>
       <div class="convert-selector-row">
         <select id="fromFormatSelect" class="convert-dropdown">
-          <option value="AUTO">Auto / Any</option>
+          <option value="AUTO">Auto / Multiple</option>
           <option value="pdf">PDF</option>
           <option value="docx">DOCX</option>
           <option value="doc">DOC</option>
@@ -86,10 +86,10 @@
 
     <div class="converter-workspace">
       <div class="upload-dropzone" onclick="document.getElementById('convertUploadInput').click()">
-        <input type="file" id="convertUploadInput" hidden />
+        <input type="file" id="convertUploadInput" multiple hidden />
         <div class="upload-icon">📤</div>
-        <h3 id="uploadedFileName">Tap to Upload Any File</h3>
-        <p id="uploadedFileInfo">PDF, Word, Excel, PPT, Images, Code...</p>
+        <h3 id="uploadedFileName">Tap to Upload Multiple Files</h3>
+        <p id="uploadedFileInfo">Select 1 or many Images, PDFs, Word, Excel, PPT...</p>
       </div>
 
       <select id="existingDoxFileSelect" class="styled-select" onchange="selectExistingFileForConvert()">
@@ -144,9 +144,9 @@
     </button>
   </nav>
 
-  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL -->
+  <!-- UNIVERSAL FILE VIEWER & EDITOR MODAL (Auto-Hiding Floating Top Bar) -->
   <div id="viewerModal" class="modal hidden">
-    <div class="modal-header viewer-top-bar">
+    <div id="viewerTopBar" class="modal-header viewer-top-bar">
       <button class="btn-secondary back-btn-fixed" onclick="closeViewer()">⬅️ Back</button>
       <h3 id="viewerTitle" class="viewer-title-ellipsis">filename</h3>
       <div class="viewer-tools">
@@ -238,6 +238,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
