@@ -142,7 +142,7 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   width: 100%;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
-  background: #111827;
+  background: #1e293b;
   position: relative;
 }
 .viewer-zoom-spacer {
@@ -156,24 +156,24 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 }
 .viewer-body {
   padding: 10px;
-  background: #111827;
+  background: #1e293b;
   color: #111;
   min-height: 100%;
 }
 
-/* Floating Draggable Scroll Thumb & Page Pill (Like Image 2) */
+/* Floating Draggable Scroll Thumb & Page Pill */
 .page-counter-pill {
   position: fixed;
-  right: 54px;
+  right: 50px;
   top: 50%;
   transform: translateY(-50%);
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   color: #1e293b;
   font-weight: 700;
   font-size: 13px;
   padding: 6px 14px;
   border-radius: 20px;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.4);
   z-index: 400;
   pointer-events: none;
 }
@@ -187,7 +187,7 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   background: rgba(255, 255, 255, 0.95);
   color: #334155;
   border-radius: 24px 0 0 24px;
-  box-shadow: -2px 4px 14px rgba(0,0,0,0.35);
+  box-shadow: -2px 4px 14px rgba(0,0,0,0.4);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -199,35 +199,84 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   user-select: none;
 }
 
-/* Excel Proper Table Grid & Sheet Tabs */
+/* Excel Full Styling: Sheet Tabs + Merged Cells + Cell Colors + Embedded Images */
 .excel-tabs {
-  display: flex; gap: 6px; padding: 8px; background: #1e293b;
-  overflow-x: auto; position: sticky; left: 0; top: 0; z-index: 20;
+  display: flex; gap: 4px; padding: 8px 8px 0 8px; background: #e2e8f0;
+  border-bottom: 2px solid #10b981; overflow-x: auto; position: sticky; left: 0; top: 0; z-index: 25;
 }
 .excel-tab-btn {
-  background: #334155; color: #cbd5e1; padding: 6px 12px;
-  border-radius: 6px; font-size: 12px; white-space: nowrap;
+  background: #cbd5e1; color: #334155; padding: 8px 14px;
+  border-radius: 8px 8px 0 0; font-size: 13px; font-weight: 600; white-space: nowrap;
 }
-.excel-tab-btn.active { background: #10b981; color: white; }
+.excel-tab-btn.active { background: #ffffff; color: #15803d; border: 1px solid #cbd5e1; border-bottom: none; }
 
+.excel-sheet-canvas {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  background: #ffffff;
+}
 .excel-grid-table {
-  border-collapse: collapse; width: max-content; min-width: 100%;
-  font-size: 13px; background: #fff; color: #0f172a;
+  border-collapse: collapse;
+  width: max-content;
+  font-size: 12px;
+  background: #fff;
+  color: #0f172a;
 }
 .excel-grid-table th {
-  background: #e2e8f0; color: #334155; font-weight: 700;
-  border: 1px solid #94a3b8; padding: 6px 10px; text-align: center;
+  background: #f1f5f9; color: #475569; font-weight: 700;
+  border: 1px solid #cbd5e1; padding: 4px 8px; text-align: center; min-width: 45px;
 }
 .excel-grid-table td {
-  border: 1px solid #cbd5e1; padding: 6px 10px;
-  white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis;
+  border: 1px solid #cbd5e1;
+  padding: 4px 8px;
+  height: 24px;
+  white-space: nowrap;
 }
 .excel-grid-table td.row-num {
-  background: #f1f5f9; color: #64748b; font-weight: 600; text-align: center;
+  background: #f1f5f9; color: #64748b; font-weight: 600; text-align: center; min-width: 34px;
 }
-.excel-grid-table tr:nth-child(even) td:not(.row-num) { background: #f8fafc; }
+.excel-floating-img {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  object-fit: contain;
+}
 
-/* True 960x540 Desktop-Proportion PPTX Slide Canvas */
+/* Word DOCX Clean A4 Paper Sheet */
+.docx-paper-sheet {
+  background: #ffffff;
+  color: #111827;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 20px 18px;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+  line-height: 1.55;
+  font-size: 14.5px;
+  overflow-x: hidden;
+}
+.docx-paper-sheet img {
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+  margin: 12px auto;
+  border-radius: 6px;
+}
+.docx-paper-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+}
+.docx-paper-sheet td, .docx-paper-sheet th {
+  border: 1px solid #cbd5e1;
+  padding: 6px;
+}
+.docx-paper-sheet p {
+  margin-bottom: 10px;
+}
+
+/* Non-Overlapping 960x540 PPTX Slide Canvas */
 .ppt-slide-outer {
   width: 100%;
   overflow: hidden;
@@ -256,10 +305,10 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   z-index: 5;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  line-height: 1.32;
+  justify-content: flex-start;
+  line-height: 1.24;
   word-wrap: break-word;
-  padding: 4px 8px;
+  padding: 2px 6px;
 }
 
 .editor-textarea {
