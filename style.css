@@ -113,7 +113,7 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 .result-actions { display: flex; gap: 10px; justify-content: center; }
 
 /* Modals */
-.modal { position: fixed; inset: 0; background: rgba(0,0,0,0.92); display: flex; flex-direction: column; z-index: 300; }
+.modal { position: fixed; inset: 0; background: #0b0f19; display: flex; flex-direction: column; z-index: 300; }
 .modal-box {
   background: var(--surface); margin: auto; padding: 20px; border-radius: 12px;
   width: 92%; max-width: 420px; display: flex; flex-direction: column; gap: 10px;
@@ -128,7 +128,7 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 .viewer-top-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
-  width: 100%; flex-shrink: 0;
+  width: 100%; flex-shrink: 0; z-index: 20;
 }
 .back-btn-fixed, .close-btn-fixed, .viewer-tools { flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
 .viewer-title-ellipsis {
@@ -136,40 +136,67 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
   overflow: hidden; text-overflow: ellipsis; text-align: center;
 }
 
-/* Always-Visible Vertical & Horizontal Scrollbars */
+/* Smooth Scroll + Focal-Point Pinch Zoom Container */
 .viewer-scroll-wrapper {
   flex: 1;
   width: 100%;
-  overflow-x: scroll;
-  overflow-y: scroll;
+  overflow: auto;
   -webkit-overflow-scrolling: touch;
-  background: #cbd5e1;
+  background: #111827;
   position: relative;
 }
-.viewer-scroll-wrapper::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-  display: block;
-}
-.viewer-scroll-wrapper::-webkit-scrollbar-track {
-  background: #94a3b8;
-}
-.viewer-scroll-wrapper::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 5px;
-  border: 2px solid #94a3b8;
-}
-
-.viewer-zoom-target {
+.viewer-zoom-spacer {
+  position: relative;
   min-width: 100%;
   min-height: 100%;
+}
+.viewer-zoom-target {
   transform-origin: 0 0;
+  width: 100%;
 }
 .viewer-body {
-  padding: 12px;
-  background: #e2e8f0;
+  padding: 10px;
+  background: #111827;
   color: #111;
   min-height: 100%;
+}
+
+/* Floating Draggable Scroll Thumb & Page Pill (Like Image 2) */
+.page-counter-pill {
+  position: fixed;
+  right: 54px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.94);
+  color: #1e293b;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 20px;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  z-index: 400;
+  pointer-events: none;
+}
+.fast-scroll-thumb {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 54px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #334155;
+  border-radius: 24px 0 0 24px;
+  box-shadow: -2px 4px 14px rgba(0,0,0,0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1.2;
+  z-index: 410;
+  touch-action: none;
+  user-select: none;
 }
 
 /* Excel Proper Table Grid & Sheet Tabs */
@@ -200,22 +227,24 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 }
 .excel-grid-table tr:nth-child(even) td:not(.row-num) { background: #f8fafc; }
 
-/* True Original-Layout PPTX Slide Canvas */
-.ppt-true-slide {
-  position: relative;
+/* True 960x540 Desktop-Proportion PPTX Slide Canvas */
+.ppt-slide-outer {
   width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 8px;
   overflow: hidden;
+  border-radius: 8px;
   margin-bottom: 14px;
-  box-shadow: 0 6px 16px rgba(0,0,0,0.28);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+  background: #0f172a;
+  position: relative;
+}
+.ppt-virtual-canvas {
+  width: 960px;
+  height: 540px;
+  position: relative;
+  transform-origin: 0 0;
+  overflow: hidden;
   background: #0f172a;
   color: #ffffff;
-}
-.ppt-slide-num-pill {
-  position: absolute; top: 6px; right: 6px; z-index: 30;
-  background: rgba(0,0,0,0.65); color: #fff; font-size: 10px;
-  padding: 2px 8px; border-radius: 10px;
 }
 .ppt-abs-img {
   position: absolute;
@@ -225,12 +254,12 @@ button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; f
 .ppt-abs-textbox {
   position: absolute;
   z-index: 5;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  line-height: 1.28;
+  line-height: 1.32;
   word-wrap: break-word;
+  padding: 4px 8px;
 }
 
 .editor-textarea {
