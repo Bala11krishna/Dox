@@ -8,7 +8,7 @@ let appState = {
   currentFolder: 'ALL',
   activeFile: null,
   selectedFileForPlaylist: null,
-  convertSourceFile: null,
+  convertSourceFiles: [],
   lastConvertedBlob: null,
   lastConvertedName: null,
   lastConvertedId: null,
@@ -74,6 +74,65 @@ async function dbDeleteFile(id) {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+// ==========================================
+// 5-SECOND AUTO-HIDING TOP BAR (TAP TO REVEAL)
+// ==========================================
+let topBarAutoHideTimer = null;
+
+function showViewerTopBar(autoHide = true) {
+  const bar = document.getElementById('viewerTopBar');
+  if (!bar) return;
+  bar.classList.add('visible');
+  clearTimeout(topBarAutoHideTimer);
+
+  // Keep bar permanently visible only while editing text
+  const isEditing = !document.getElementById('editorArea').classList.contains('hidden');
+  if (autoHide && !isEditing) {
+    topBarAutoHideTimer = setTimeout(() => {
+      bar.classList.remove('visible');
+    }, 5000);
+  }
+}
+
+function hideViewerTopBar() {
+  const bar = document.getElementById('viewerTopBar');
+  if (bar) bar.classList.remove('visible');
+  clearTimeout(topBarAutoHideTimer);
+}
+
+function setupViewerTapToggle() {
+  const wrapper = document.getElementById('viewerScrollWrapper');
+  let touchStartX = 0, touchStartY = 0, touchStartTime = 0, wasMultiTouch = false;
+
+  wrapper.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) {
+      wasMultiTouch = true;
+      return;
+    }
+    wasMultiTouch = false;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchStartTime = Date.now();
+  }, { passive: true });
+
+  wrapper.addEventListener('touchend', (e) => {
+    if (wasMultiTouch || e.changedTouches.length === 0) return;
+    const dx = Math.abs(e.changedTouches[0].clientX - touchStartX);
+    const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
+    const dt = Date.now() - touchStartTime;
+
+    // Single quick tap (not a scroll or pinch) reveals top bar for 5 seconds!
+    if (dx < 10 && dy < 10 && dt < 300) {
+      const bar = document.getElementById('viewerTopBar');
+      if (bar.classList.contains('visible')) {
+        hideViewerTopBar();
+      } else {
+        showViewerTopBar(true);
+      }
+    }
+  }, { passive: true });
 }
 
 // ==========================================
@@ -181,9 +240,8 @@ function setupFastScrollThumb() {
     }
     thumb.classList.remove('hidden');
     const ratio = Math.min(1, Math.max(0, wrapper.scrollTop / maxScroll));
-    const topBarH = 54;
-    const availH = window.innerHeight - topBarH - 70;
-    const yPos = topBarH + 10 + ratio * availH;
+    const availH = window.innerHeight - 76;
+    const yPos = 16 + ratio * availH;
 
     thumb.style.top = yPos + 'px';
     pill.style.top = yPos + 'px';
@@ -212,9 +270,8 @@ function setupFastScrollThumb() {
     e.preventDefault();
     e.stopPropagation();
     const touchY = e.touches[0].clientY;
-    const topBarH = 54;
-    const availH = window.innerHeight - topBarH - 70;
-    const ratio = Math.min(1, Math.max(0, (touchY - topBarH - 10) / availH));
+    const availH = window.innerHeight - 76;
+    const ratio = Math.min(1, Math.max(0, (touchY - 16) / availH));
     const maxScroll = wrapper.scrollHeight - wrapper.clientHeight;
     wrapper.scrollTop = ratio * maxScroll;
   }, { passive: false });
@@ -235,6 +292,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderPlaylistManager();
   setupFileHandlers();
   setupExtensionAutocomplete();
+  setupViewerTapToggle();
   setupPinchToZoom();
   setupFastScrollThumb();
 
@@ -317,7 +375,7 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (Collision-Free PPTX + Cell-Exact Excel + Clean DOCX)
+// UNIVERSAL FILE VIEWER
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -328,6 +386,7 @@ function openBlankEditor() {
   document.getElementById('editorArea').classList.remove('hidden');
   document.getElementById('saveLocalBtn').classList.remove('hidden');
   document.getElementById('viewerModal').classList.remove('hidden');
+  showViewerTopBar(false);
 }
 
 async function openFileViewer(fileId) {
@@ -355,6 +414,9 @@ async function openFileViewer(fileId) {
   editor.classList.add('hidden');
   saveBtn.classList.add('hidden');
   modal.classList.remove('hidden');
+
+  // Show top bar briefly for 5s on open, then auto-hide for full-screen reading!
+  showViewerTopBar(true);
 
   if (EDITABLE_EXTS.includes(file.ext)) editBtn.classList.remove('hidden');
   else editBtn.classList.add('hidden');
@@ -439,7 +501,6 @@ async function openFileViewer(fileId) {
 
           let elementsHtml = '';
 
-          // 1. Render Pictures (<p:pic>)
           for (const pic of xmlDoc.getElementsByTagName('p:pic')) {
             const blip = pic.getElementsByTagName('a:blip')[0];
             const rId = blip ? blip.getAttribute('r:embed') : null;
@@ -455,7 +516,6 @@ async function openFileViewer(fileId) {
             }
           }
 
-          // 2. Collect all Text Shapes & Sort Top-to-Bottom to prevent any overlapping!
           const textBoxes = [];
           for (const sp of xmlDoc.getElementsByTagName('p:sp')) {
             const off = sp.getElementsByTagName('a:off')[0];
@@ -492,7 +552,6 @@ async function openFileViewer(fileId) {
                 let bold = '';
                 if (rPr) {
                   const sz = rPr.getAttribute('sz');
-                  // Compact font scale (0.80x) ensures multi-line headings never overflow into body text!
                   if (sz) fontSizePx = Math.max(10.5, Math.min(32, (parseInt(sz, 10) / 100) * 0.80));
                   if (rPr.getAttribute('b') === '1') bold = 'font-weight:700;';
                   const srgb = rPr.getElementsByTagName('a:srgbClr')[0];
@@ -516,7 +575,6 @@ async function openFileViewer(fileId) {
             }
           }
 
-          // Sort top-to-bottom and push down any box that collides with a box above it
           textBoxes.sort((a, b) => a.top - b.top);
           for (let idx = 0; idx < textBoxes.length; idx++) {
             const box = textBoxes[idx];
@@ -561,13 +619,13 @@ async function openFileViewer(fileId) {
     } else if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico'].includes(file.ext)) {
       viewer.innerHTML = `<img src="${blobUrl}" style="width:100%; display:block; margin:auto;"/>`;
     } else if (['mp4', 'webm', 'mkv', 'mov'].includes(file.ext)) {
-      viewer.innerHTML = `<video src="${blobUrl}" controls style="width:100%; max-height:80vh;"></video>`;
+      viewer.innerHTML = `<video src="${blobUrl}" controls style="width:100%; max-height:92vh;"></video>`;
     } else if (['mp3', 'wav', 'ogg', 'm4a'].includes(file.ext)) {
       viewer.innerHTML = `<div style="padding:30px; text-align:center; color:#fff;"><h3>🎵 ${file.name}</h3><br><audio src="${blobUrl}" controls style="width:100%;"></audio></div>`;
     } else if (file.ext === 'md') {
       viewer.innerHTML = `<div class="docx-paper-sheet">${marked.parse(new TextDecoder().decode(clonedBuffer))}</div>`;
     } else if (file.ext === 'html' || file.ext === 'htm') {
-      viewer.innerHTML = `<iframe src="${blobUrl}" style="width:100%; height:80vh; border:none;"></iframe>`;
+      viewer.innerHTML = `<iframe src="${blobUrl}" style="width:100%; height:92vh; border:none;"></iframe>`;
     } else {
       const text = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
       viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px; background:#fff; padding:12px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
@@ -583,7 +641,7 @@ async function openFileViewer(fileId) {
 }
 
 // ==========================================
-// EXACT-CELL EXCEL RENDERER (MEASURES REAL CELL OFFSETS FOR IMAGES)
+// EXACT-CELL EXCEL RENDERER
 // ==========================================
 async function renderExcelSheet(sheetIndex) {
   const wb = appState.currentExcelWorkbook;
@@ -659,7 +717,6 @@ async function renderExcelSheet(sheetIndex) {
   viewer.style.background = '#fff';
   viewer.innerHTML = tabsHtml + tableHtml;
 
-  // Measure REAL rendered column X & row Y positions to place embedded images accurately!
   if (appState.currentExcelZip) {
     try {
       const zip = appState.currentExcelZip;
@@ -679,18 +736,9 @@ async function renderExcelSheet(sheetIndex) {
         const canvasEl = document.getElementById('excelSheetCanvas');
         const thEls = canvasEl.querySelectorAll('th[data-col]');
         const trEls = canvasEl.querySelectorAll('tr[data-row]');
-        const colLeftMap = {}, colWidthMap = {};
-        thEls.forEach(th => {
-          const colIdx = parseInt(th.getAttribute('data-col'), 10);
-          colLeftMap[colIdx] = th.offsetLeft;
-          colWidthMap[colIdx] = th.offsetWidth;
-        });
-        const rowTopMap = {}, rowHeightMap = {};
-        trEls.forEach(tr => {
-          const rowIdx = parseInt(tr.getAttribute('data-row'), 10);
-          rowTopMap[rowIdx] = tr.offsetTop;
-          rowHeightMap[rowIdx] = tr.offsetHeight;
-        });
+        const colLeftMap = {}, rowTopMap = {};
+        thEls.forEach(th => { colLeftMap[parseInt(th.getAttribute('data-col'), 10)] = th.offsetLeft; });
+        trEls.forEach(tr => { rowTopMap[parseInt(tr.getAttribute('data-row'), 10)] = tr.offsetTop; });
 
         const drawDoc = new DOMParser().parseFromString(await zip.files[drawingPath].async('string'), 'application/xml');
         for (const anchor of drawDoc.getElementsByTagName('xdr:twoCellAnchor')) {
@@ -736,10 +784,12 @@ function toggleEditMode() {
     wrapper.classList.add('hidden');
     editor.classList.remove('hidden');
     saveBtn.classList.remove('hidden');
+    showViewerTopBar(false);
   } else {
     wrapper.classList.remove('hidden');
     editor.classList.add('hidden');
     saveBtn.classList.add('hidden');
+    showViewerTopBar(true);
   }
 }
 
@@ -795,19 +845,30 @@ async function confirmCustomSave() {
 }
 
 // ==========================================
-// FILE CONVERTER
+// MULTI-FILE BATCH CONVERTER (ANY FILES / IMAGES -> SINGLE MERGED OUTPUT)
 // ==========================================
 document.getElementById('convertUploadInput').onchange = async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const buf = await file.arrayBuffer();
-  const ext = file.name.split('.').pop().toLowerCase();
-  appState.convertSourceFile = { name: file.name, ext, mime: file.type, buffer: buf };
+  const selected = Array.from(e.target.files);
+  if (!selected.length) return;
 
-  document.getElementById('uploadedFileName').textContent = `📄 ${file.name}`;
-  document.getElementById('uploadedFileInfo').textContent = `Format: ${ext.toUpperCase()} • ${(file.size/1024).toFixed(1)} KB`;
-  const fromSel = document.getElementById('fromFormatSelect');
-  if ([...fromSel.options].some(o => o.value === ext)) fromSel.value = ext;
+  appState.convertSourceFiles = [];
+  for (const file of selected) {
+    const buf = await file.arrayBuffer();
+    const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : 'txt';
+    appState.convertSourceFiles.push({ name: file.name, ext, mime: file.type || 'application/octet-stream', buffer: buf });
+  }
+
+  if (appState.convertSourceFiles.length === 1) {
+    const f = appState.convertSourceFiles[0];
+    document.getElementById('uploadedFileName').textContent = `📄 ${f.name}`;
+    document.getElementById('uploadedFileInfo').textContent = `Format: ${f.ext.toUpperCase()}`;
+    const fromSel = document.getElementById('fromFormatSelect');
+    if ([...fromSel.options].some(o => o.value === f.ext)) fromSel.value = f.ext;
+  } else {
+    document.getElementById('uploadedFileName').textContent = `📚 ${appState.convertSourceFiles.length} Files Selected`;
+    document.getElementById('uploadedFileInfo').textContent = appState.convertSourceFiles.map(f => f.name).join(', ');
+    document.getElementById('fromFormatSelect').value = 'AUTO';
+  }
   document.getElementById('convertResultBox').classList.add('hidden');
 };
 
@@ -821,7 +882,7 @@ function selectExistingFileForConvert() {
   const id = document.getElementById('existingDoxFileSelect').value;
   const file = appState.files.find(f => f.id === id);
   if (!file) return;
-  appState.convertSourceFile = { name: file.name, ext: file.ext, mime: file.mime, buffer: file.buffer.slice(0) };
+  appState.convertSourceFiles = [{ name: file.name, ext: file.ext, mime: file.mime, buffer: file.buffer.slice(0) }];
   document.getElementById('uploadedFileName').textContent = `📄 ${file.name}`;
   document.getElementById('uploadedFileInfo').textContent = `Selected from Dox • ${file.ext.toUpperCase()}`;
   const fromSel = document.getElementById('fromFormatSelect');
@@ -835,104 +896,161 @@ function sendFileToConverter(fileId) {
   selectExistingFileForConvert();
 }
 
+async function extractTextFromSingleSource(src) {
+  const workBuffer = src.buffer.slice(0);
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(src.ext)) {
+    return `[Image: ${src.name}]`;
+  } else if (src.ext === 'docx') {
+    const res = await mammoth.extractRawText({ arrayBuffer: workBuffer });
+    return res.value;
+  } else if (src.ext === 'pptx') {
+    const zip = await JSZip.loadAsync(workBuffer);
+    const slideFiles = Object.keys(zip.files).filter(n => n.match(/^ppt\/slides\/slide\d+\.xml$/)).sort();
+    let txt = '';
+    for (const s of slideFiles) {
+      const xml = await zip.files[s].async('string');
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      txt += [...doc.getElementsByTagName('a:t')].map(t => t.textContent).join(' ') + '\n\n';
+    }
+    return txt;
+  } else if (['xlsx', 'xls', 'csv'].includes(src.ext)) {
+    const wb = XLSX.read(new Uint8Array(workBuffer), { type: 'array' });
+    return XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
+  } else if (src.ext === 'pdf') {
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(workBuffer) }).promise;
+    let txt = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      txt += content.items.map(it => it.str).join(' ') + '\n\n';
+    }
+    return txt;
+  } else {
+    return new TextDecoder().decode(workBuffer);
+  }
+}
+
 async function runOnlineStyleConversion() {
-  const src = appState.convertSourceFile;
-  if (!src) return alert('ముందుగా ఫైల్ Upload చేయండి లేదా లిస్ట్ నుండి ఎంచుకోండి!');
+  const sources = appState.convertSourceFiles;
+  if (!sources || !sources.length) return alert('ముందుగా కనీసం 1 ఫైల్ Upload చేయండి లేదా లిస్ట్ నుండి ఎంచుకోండి!');
 
   const targetExt = document.getElementById('toFormatSelect').value;
   const btn = document.getElementById('startConvertBtn');
-  btn.textContent = '⏳ Converting...';
+  btn.textContent = `⏳ Converting (${sources.length} file${sources.length > 1 ? 's' : ''})...`;
   btn.disabled = true;
 
-  const baseName = src.name.substring(0, src.name.lastIndexOf('.')) || src.name;
-  const newFileName = `${baseName}.${targetExt}`;
-  const workBuffer = src.buffer.slice(0);
+  const firstBase = sources[0].name.substring(0, sources[0].name.lastIndexOf('.')) || sources[0].name;
+  const newFileName = sources.length > 1 ? `${firstBase}_merged_${sources.length}.${targetExt}` : `${firstBase}.${targetExt}`;
 
   try {
-    let extractedText = '';
-    if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
-      extractedText = `[Image: ${src.name}]`;
-    } else if (src.ext === 'docx') {
-      const res = await mammoth.extractRawText({ arrayBuffer: workBuffer.slice(0) });
-      extractedText = res.value;
-    } else if (src.ext === 'pptx') {
-      const zip = await JSZip.loadAsync(workBuffer.slice(0));
-      const slideFiles = Object.keys(zip.files).filter(n => n.match(/^ppt\/slides\/slide\d+\.xml$/)).sort();
-      for (const s of slideFiles) {
-        const xml = await zip.files[s].async('string');
-        const doc = new DOMParser().parseFromString(xml, 'application/xml');
-        extractedText += [...doc.getElementsByTagName('a:t')].map(t => t.textContent).join(' ') + '\n\n';
-      }
-    } else if (['xlsx', 'xls', 'csv'].includes(src.ext)) {
-      const wb = XLSX.read(new Uint8Array(workBuffer.slice(0)), { type: 'array' });
-      extractedText = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]]);
-    } else if (src.ext === 'pdf') {
-      const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(workBuffer.slice(0)) }).promise;
-      for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        extractedText += content.items.map(it => it.str).join(' ') + '\n\n';
-      }
-    } else {
-      extractedText = new TextDecoder().decode(workBuffer.slice(0));
-    }
-
     let outputBlob = null;
 
     if (targetExt === 'pdf') {
       const { jsPDF } = window.jspdf;
       const doc = new jsPDF();
-      if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
-        const imgUrl = URL.createObjectURL(new Blob([workBuffer.slice(0)], { type: src.mime }));
-        const img = await loadImage(imgUrl);
-        doc.addImage(img, 'JPEG', 10, 10, 180, 160);
-      } else {
-        const lines = doc.splitTextToSize(extractedText || 'Empty Document', 180);
-        doc.text(lines, 10, 15);
+      let isFirstPage = true;
+
+      for (const src of sources) {
+        if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
+          if (!isFirstPage) doc.addPage();
+          isFirstPage = false;
+          const imgUrl = URL.createObjectURL(new Blob([src.buffer.slice(0)], { type: src.mime }));
+          const img = await loadImage(imgUrl);
+          const pageW = doc.internal.pageSize.getWidth() - 20;
+          const pageH = doc.internal.pageSize.getHeight() - 20;
+          const ratio = Math.min(pageW / img.width, pageH / img.height);
+          const drawW = img.width * ratio;
+          const drawH = img.height * ratio;
+          const x = (doc.internal.pageSize.getWidth() - drawW) / 2;
+          const y = (doc.internal.pageSize.getHeight() - drawH) / 2;
+
+          // Normalize webp/png onto canvas so jsPDF never fails on image format
+          const c = document.createElement('canvas');
+          c.width = img.width; c.height = img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          const dataUrl = c.toDataURL('image/jpeg', 0.92);
+          doc.addImage(dataUrl, 'JPEG', x, y, drawW, drawH);
+        } else if (src.ext === 'pdf') {
+          const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(src.buffer.slice(0)) }).promise;
+          for (let p = 1; p <= pdf.numPages; p++) {
+            if (!isFirstPage) doc.addPage();
+            isFirstPage = false;
+            const page = await pdf.getPage(p);
+            const viewport = page.getViewport({ scale: 1.5 });
+            const c = document.createElement('canvas');
+            c.width = viewport.width; c.height = viewport.height;
+            await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
+            const pageW = doc.internal.pageSize.getWidth() - 10;
+            const pageH = doc.internal.pageSize.getHeight() - 10;
+            const ratio = Math.min(pageW / c.width, pageH / c.height);
+            doc.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', 5, 5, c.width * ratio, c.height * ratio);
+          }
+        } else {
+          if (!isFirstPage) doc.addPage();
+          isFirstPage = false;
+          const text = await extractTextFromSingleSource(src);
+          const lines = doc.splitTextToSize(text || 'Empty Document', 180);
+          let y = 15;
+          for (const line of lines) {
+            if (y > 280) { doc.addPage(); y = 15; }
+            doc.text(line, 10, y);
+            y += 7;
+          }
+        }
       }
       outputBlob = doc.output('blob');
-    } else if (['png', 'jpg', 'webp'].includes(targetExt)) {
-      const mimeMap = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-
-      if (['png', 'jpg', 'jpeg', 'webp'].includes(src.ext)) {
-        const imgUrl = URL.createObjectURL(new Blob([workBuffer.slice(0)], { type: src.mime }));
-        const img = await loadImage(imgUrl);
-        canvas.width = img.width; canvas.height = img.height;
-        ctx.drawImage(img, 0, 0);
-      } else if (src.ext === 'pdf') {
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(workBuffer.slice(0)) }).promise;
-        const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 1.5 });
-        canvas.width = viewport.width; canvas.height = viewport.height;
-        await page.render({ canvasContext: ctx, viewport }).promise;
-      } else {
-        canvas.width = 800; canvas.height = 1000;
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 800, 1000);
-        ctx.fillStyle = '#000000'; ctx.font = '16px monospace';
-        extractedText.split('\n').slice(0, 45).forEach((line, idx) => {
-          ctx.fillText(line.substring(0, 85), 20, 30 + idx * 20);
-        });
-      }
-      outputBlob = await new Promise(res => canvas.toBlob(res, mimeMap[targetExt], 0.92));
-    } else if (['xlsx', 'csv'].includes(targetExt)) {
-      const rows = extractedText.split('\n').map(r => r.split(','));
-      const ws = XLSX.utils.aoa_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-      const outData = XLSX.write(wb, { bookType: targetExt, type: 'array' });
-      outputBlob = new Blob([outData], { type: 'application/octet-stream' });
-    } else if (targetExt === 'doc') {
-      outputBlob = new Blob([`<html><body><pre>${escapeHtml(extractedText)}</pre></body></html>`], { type: 'application/msword' });
-    } else if (targetExt === 'json') {
-      outputBlob = new Blob([JSON.stringify({ source: src.name, lines: extractedText.split('\n') }, null, 2)], { type: 'application/json' });
-    } else if (targetExt === 'xml') {
-      outputBlob = new Blob([`<?xml version="1.0"?>\n<doc>${escapeHtml(extractedText)}</doc>`], { type: 'application/xml' });
-    } else if (targetExt === 'html') {
-      outputBlob = new Blob([`<!DOCTYPE html><html><body><pre>${escapeHtml(extractedText)}</pre></body></html>`], { type: 'text/html' });
     } else {
-      outputBlob = new Blob([extractedText], { type: 'text/plain' });
+      // Combine extracted text from all selected files for non-PDF targets
+      let combinedText = '';
+      for (const src of sources) {
+        const t = await extractTextFromSingleSource(src);
+        combinedText += (sources.length > 1 ? `--- ${src.name} ---\n` : '') + t + '\n\n';
+      }
+
+      if (['png', 'jpg', 'webp'].includes(targetExt)) {
+        const mimeMap = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const first = sources[0];
+
+        if (['png', 'jpg', 'jpeg', 'webp'].includes(first.ext)) {
+          const imgUrl = URL.createObjectURL(new Blob([first.buffer.slice(0)], { type: first.mime }));
+          const img = await loadImage(imgUrl);
+          canvas.width = img.width; canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+        } else if (first.ext === 'pdf') {
+          const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(first.buffer.slice(0)) }).promise;
+          const page = await pdf.getPage(1);
+          const viewport = page.getViewport({ scale: 1.5 });
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvasContext: ctx, viewport }).promise;
+        } else {
+          canvas.width = 800; canvas.height = 1000;
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 800, 1000);
+          ctx.fillStyle = '#000000'; ctx.font = '16px monospace';
+          combinedText.split('\n').slice(0, 45).forEach((line, idx) => {
+            ctx.fillText(line.substring(0, 85), 20, 30 + idx * 20);
+          });
+        }
+        outputBlob = await new Promise(res => canvas.toBlob(res, mimeMap[targetExt], 0.92));
+      } else if (['xlsx', 'csv'].includes(targetExt)) {
+        const rows = combinedText.trim().split('\n').map(r => r.split(','));
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+        const outData = XLSX.write(wb, { bookType: targetExt, type: 'array' });
+        outputBlob = new Blob([outData], { type: 'application/octet-stream' });
+      } else if (targetExt === 'doc') {
+        outputBlob = new Blob([`<html><body><pre>${escapeHtml(combinedText)}</pre></body></html>`], { type: 'application/msword' });
+      } else if (targetExt === 'json') {
+        outputBlob = new Blob([JSON.stringify({ files: sources.map(s => s.name), lines: combinedText.trim().split('\n') }, null, 2)], { type: 'application/json' });
+      } else if (targetExt === 'xml') {
+        outputBlob = new Blob([`<?xml version="1.0"?>\n<doc>${escapeHtml(combinedText)}</doc>`], { type: 'application/xml' });
+      } else if (targetExt === 'html') {
+        outputBlob = new Blob([`<!DOCTYPE html><html><body><pre>${escapeHtml(combinedText)}</pre></body></html>`], { type: 'text/html' });
+      } else {
+        outputBlob = new Blob([combinedText], { type: 'text/plain' });
+      }
     }
 
     const savedObj = await processIncomingFile(new File([outputBlob], newFileName, { type: outputBlob.type }), false);
@@ -1268,6 +1386,7 @@ function toggleFileMenu(e, id) {
 
 function closePlaylistModal() { document.getElementById('playlistModal').classList.add('hidden'); }
 function closeViewer() {
+  hideViewerTopBar();
   document.getElementById('viewerModal').classList.add('hidden');
   document.getElementById('pageCounterPill').classList.add('hidden');
 }
