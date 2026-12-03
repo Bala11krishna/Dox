@@ -298,6 +298,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (localStorage.getItem('git_token')) {
     syncFromGit(false);
+    checkForDoxUpdates();
   }
 });
 
@@ -1418,4 +1419,47 @@ function loadImage(src) {
 
 function escapeHtml(str) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+// ==========================================
+// IN-APP UPDATE CHECKER & ONE-CLICK RELOAD
+// ==========================================
+const CURRENT_APP_VER = '11';
+
+async function checkForDoxUpdates() {
+  try {
+    const res = await fetch(`version.json?nocache=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.version && String(data.version) !== CURRENT_APP_VER) {
+      showUpdatePopup(data.version, data.notes || 'New improvements available');
+    }
+  } catch (e) {}
+}
+
+function showUpdatePopup(newVer, notes) {
+  if (document.getElementById('doxUpdateBanner')) return;
+  const banner = document.createElement('div');
+  banner.id = 'doxUpdateBanner';
+  banner.className = 'update-banner-popup';
+  banner.innerHTML = `
+    <div class="update-banner-text">
+      <h4>✨ Update Available (v${escapeHtml(String(newVer))})</h4>
+      <p>${escapeHtml(notes)}</p>
+    </div>
+    <div class="update-banner-btns">
+      <button class="btn-success" onclick="applyDoxUpdate('${escapeHtml(String(newVer))}')">Update</button>
+      <button class="btn-secondary" onclick="this.closest('#doxUpdateBanner').remove()">Later</button>
+    </div>
+  `;
+  document.body.appendChild(banner);
+}
+
+async function applyDoxUpdate(newVer) {
+  if ('caches' in window) {
+    const keys = await caches.keys();
+    for (const k of keys) await caches.delete(k);
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('v', newVer);
+  window.location.replace(url.toString());
 }
