@@ -12,7 +12,8 @@ let appState = {
   lastConvertedBlob: null,
   lastConvertedName: null,
   lastConvertedId: null,
-  currentExcelWorkbook: null
+  currentExcelWorkbook: null,
+  totalItemsCount: 1
 };
 
 const EDITABLE_EXTS = ['txt', 'js', 'html', 'htm', 'css', 'json', 'md', 'csv', 'py', 'xml', 'log', 'ini', 'sql', 'ts', 'php', 'java', 'c', 'cpp', 'sh', 'bat', 'yaml'];
@@ -75,52 +76,154 @@ async function dbDeleteFile(id) {
 }
 
 // ==========================================
-// CLEAN BIDIRECTIONAL PINCH ZOOM (BOTH ZOOM IN & ZOOM OUT)
+// FOCAL-POINT PINCH ZOOM (IN & OUT AT EXACT FINGER POSITION)
 // ==========================================
-let currentZoom = 1;
-let startPinchDist = 0;
-let startZoomLevel = 1;
+let zoomScale = 1;
+let baseW = 0;
+let baseH = 0;
+let pinchStartDist = 0;
+let pinchStartScale = 1;
+
+function captureBaseDimensions() {
+  const target = document.getElementById('viewerZoomTarget');
+  const spacer = document.getElementById('viewerZoomSpacer');
+  const wrapper = document.getElementById('viewerScrollWrapper');
+  zoomScale = 1;
+  target.style.transform = 'scale(1)';
+  target.style.width = wrapper.clientWidth + 'px';
+  baseW = wrapper.clientWidth;
+  baseH = target.scrollHeight;
+  spacer.style.width = baseW + 'px';
+  spacer.style.height = baseH + 'px';
+}
 
 function setupPinchToZoom() {
   const wrapper = document.getElementById('viewerScrollWrapper');
   const target = document.getElementById('viewerZoomTarget');
+  const spacer = document.getElementById('viewerZoomSpacer');
 
   wrapper.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) {
-      startPinchDist = Math.hypot(
-        e.touches[0].pageX - e.touches[1].pageX,
-        e.touches[0].pageY - e.touches[1].pageY
+      if (!baseW) captureBaseDimensions();
+      pinchStartDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
       );
-      startZoomLevel = currentZoom;
+      pinchStartScale = zoomScale;
     }
   }, { passive: true });
 
   wrapper.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2 && startPinchDist > 10) {
+    if (e.touches.length === 2 && pinchStartDist > 10) {
       e.preventDefault();
-      const newDist = Math.hypot(
-        e.touches[0].pageX - e.touches[1].pageX,
-        e.touches[0].pageY - e.touches[1].pageY
+      const currDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
       );
-      const scaleFactor = newDist / startPinchDist;
-      currentZoom = Math.min(Math.max(startZoomLevel * scaleFactor, 0.5), 4.0);
-      target.style.width = `${currentZoom * 100}%`;
+      // Allows Zoom Out down to 0.5x and Zoom In up to 4.0x!
+      const newScale = Math.min(Math.max(pinchStartScale * (currDist / pinchStartDist), 0.5), 4.0);
+      const ratio = newScale / zoomScale;
+
+      const rect = wrapper.getBoundingClientRect();
+      const focalX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
+      const focalY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+
+      const contentX = wrapper.scrollLeft + focalX;
+      const contentY = wrapper.scrollTop + focalY;
+
+      zoomScale = newScale;
+      target.style.transform = `scale(${zoomScale})`;
+      spacer.style.width = Math.max(wrapper.clientWidth, baseW * zoomScale) + 'px';
+      spacer.style.height = Math.max(wrapper.clientHeight, baseH * zoomScale) + 'px';
+
+      // Keeps exact finger spot centered instead of jumping to top!
+      wrapper.scrollLeft = contentX * ratio - focalX;
+      wrapper.scrollTop = contentY * ratio - focalY;
     }
   }, { passive: false });
 
   wrapper.addEventListener('touchend', (e) => {
-    if (e.touches.length < 2) {
-      startPinchDist = 0;
-    }
+    if (e.touches.length < 2) pinchStartDist = 0;
   }, { passive: true });
 }
 
 function resetZoom() {
-  currentZoom = 1;
+  zoomScale = 1;
+  baseW = 0;
+  baseH = 0;
   const target = document.getElementById('viewerZoomTarget');
+  const spacer = document.getElementById('viewerZoomSpacer');
   if (target) {
+    target.style.transform = 'scale(1)';
     target.style.width = '100%';
   }
+  if (spacer) {
+    spacer.style.width = '100%';
+    spacer.style.height = 'auto';
+  }
+}
+
+// ==========================================
+// FLOATING DRAGGABLE SCROLL HANDLE + PAGE COUNTER (LIKE IMAGE 2)
+// ==========================================
+function setupFastScrollThumb() {
+  const wrapper = document.getElementById('viewerScrollWrapper');
+  const thumb = document.getElementById('fastScrollThumb');
+  const pill = document.getElementById('pageCounterPill');
+  let isDragging = false;
+  let hidePillTimer = null;
+
+  function updateThumbAndPage() {
+    const maxScroll = wrapper.scrollHeight - wrapper.clientHeight;
+    if (maxScroll <= 10) {
+      thumb.classList.add('hidden');
+      pill.classList.add('hidden');
+      return;
+    }
+    thumb.classList.remove('hidden');
+    const ratio = Math.min(1, Math.max(0, wrapper.scrollTop / maxScroll));
+    const topBarH = 54;
+    const availH = window.innerHeight - topBarH - 70;
+    const yPos = topBarH + 10 + ratio * availH;
+
+    thumb.style.top = yPos + 'px';
+    pill.style.top = yPos + 'px';
+
+    if (appState.totalItemsCount > 1) {
+      const currentIdx = Math.min(appState.totalItemsCount, Math.max(1, Math.round(ratio * (appState.totalItemsCount - 1)) + 1));
+      pill.textContent = `${currentIdx} / ${appState.totalItemsCount}`;
+      pill.classList.remove('hidden');
+      clearTimeout(hidePillTimer);
+      if (!isDragging) {
+        hidePillTimer = setTimeout(() => pill.classList.add('hidden'), 1500);
+      }
+    }
+  }
+
+  wrapper.addEventListener('scroll', updateThumbAndPage, { passive: true });
+
+  thumb.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    e.stopPropagation();
+    updateThumbAndPage();
+  }, { passive: false });
+
+  thumb.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const touchY = e.touches[0].clientY;
+    const topBarH = 54;
+    const availH = window.innerHeight - topBarH - 70;
+    const ratio = Math.min(1, Math.max(0, (touchY - topBarH - 10) / availH));
+    const maxScroll = wrapper.scrollHeight - wrapper.clientHeight;
+    wrapper.scrollTop = ratio * maxScroll;
+  }, { passive: false });
+
+  thumb.addEventListener('touchend', () => {
+    isDragging = false;
+    hidePillTimer = setTimeout(() => pill.classList.add('hidden'), 1200);
+  });
 }
 
 // ==========================================
@@ -134,6 +237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupFileHandlers();
   setupExtensionAutocomplete();
   setupPinchToZoom();
+  setupFastScrollThumb();
 
   if (localStorage.getItem('git_token')) {
     syncFromGit(false);
@@ -214,7 +318,7 @@ async function processIncomingFile(file, autoOpen = false) {
 }
 
 // ==========================================
-// UNIVERSAL FILE VIEWER (True-Layout PPTX + Excel Grid + PDF)
+// UNIVERSAL FILE VIEWER (960x540 Scaled PPTX + Excel + PDF)
 // ==========================================
 function openBlankEditor() {
   appState.activeFile = null;
@@ -231,6 +335,7 @@ async function openFileViewer(fileId) {
   const file = appState.files.find(f => f.id === fileId);
   if (!file) return;
   appState.activeFile = file;
+  appState.totalItemsCount = 1;
   resetZoom();
 
   const modal = document.getElementById('viewerModal');
@@ -242,9 +347,12 @@ async function openFileViewer(fileId) {
   const saveBtn = document.getElementById('saveLocalBtn');
 
   title.textContent = file.name;
-  viewer.style.padding = '12px';
-  viewer.innerHTML = '<p style="padding:20px;">Opening file...</p>';
+  viewer.style.padding = '10px';
+  viewer.style.background = '#111827';
+  viewer.innerHTML = '<p style="padding:20px; color:#fff;">Opening file...</p>';
   wrapper.classList.remove('hidden');
+  wrapper.scrollTop = 0;
+  wrapper.scrollLeft = 0;
   editor.classList.add('hidden');
   saveBtn.classList.add('hidden');
   modal.classList.remove('hidden');
@@ -258,6 +366,7 @@ async function openFileViewer(fileId) {
   try {
     if (file.ext === 'pdf') {
       const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(clonedBuffer) }).promise;
+      appState.totalItemsCount = pdf.numPages;
       viewer.innerHTML = '';
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
@@ -269,10 +378,8 @@ async function openFileViewer(fileId) {
         viewer.appendChild(canvas);
       }
     } else if (file.ext === 'pptx' || file.ext === 'odp') {
-      // True Coordinate PPTX Renderer: Reads exact slide dimensions, positions, images, and colors!
+      // Desktop-Proportion 960x540 PPTX Renderer scaled cleanly to fit phone width!
       const zip = await JSZip.loadAsync(clonedBuffer);
-
-      // 1. Read Presentation Slide Size (in EMUs, default 16:9 = 12192000 x 6858000)
       let slideW = 12192000, slideH = 6858000;
       if (zip.files['ppt/presentation.xml']) {
         const presXml = await zip.files['ppt/presentation.xml'].async('string');
@@ -284,10 +391,10 @@ async function openFileViewer(fileId) {
         }
       }
 
-      // 2. Load ALL media files indexed by filename (e.g., image1.png)
+      // Only load raster images (png/jpg/webp/gif) so vector .emf/.wmf icons don't show broken image icon!
       const mediaByFilename = {};
       for (const path of Object.keys(zip.files)) {
-        if (path.startsWith('ppt/media/')) {
+        if (path.startsWith('ppt/media/') && /\.(png|jpg|jpeg|webp|gif|svg)$/i.test(path)) {
           const fname = path.split('/').pop();
           const blob = await zip.files[path].async('blob');
           mediaByFilename[fname] = URL.createObjectURL(blob);
@@ -298,8 +405,13 @@ async function openFileViewer(fileId) {
         .filter(name => name.match(/^ppt\/slides\/slide\d+\.xml$/))
         .sort((a, b) => parseInt(a.match(/slide(\d+)/)[1], 10) - parseInt(b.match(/slide(\d+)/)[1], 10));
 
+      appState.totalItemsCount = slideFiles.length;
+      const availWidth = wrapper.clientWidth - 20;
+      const slideScale = availWidth / 960;
+      const scaledHeight = Math.round(540 * slideScale);
+
       if (!slideFiles.length) {
-        viewer.innerHTML = '<p>ఈ Presentation లో స్లైడ్స్ కనిపించలేదు.</p>';
+        viewer.innerHTML = '<p style="color:#fff;">ఈ Presentation లో స్లైడ్స్ కనిపించలేదు.</p>';
       } else {
         let slidesHtml = '';
         for (let i = 0; i < slideFiles.length; i++) {
@@ -308,7 +420,6 @@ async function openFileViewer(fileId) {
           const xmlText = await zip.files[slidePath].async('string');
           const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
 
-          // Map rId -> media URL for this slide
           const rIdToUrl = {};
           const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
           if (zip.files[relsPath]) {
@@ -322,7 +433,6 @@ async function openFileViewer(fileId) {
             }
           }
 
-          // Slide Background Color
           let slideBg = '#0f172a';
           const bgEl = xmlDoc.getElementsByTagName('p:bg')[0];
           if (bgEl) {
@@ -332,7 +442,7 @@ async function openFileViewer(fileId) {
 
           let elementsHtml = '';
 
-          // 3. Render every Picture (<p:pic>) at its exact X, Y, Width, Height %
+          // Render Raster Pictures (<p:pic>)
           for (const pic of xmlDoc.getElementsByTagName('p:pic')) {
             const blip = pic.getElementsByTagName('a:blip')[0];
             const rId = blip ? blip.getAttribute('r:embed') : null;
@@ -340,21 +450,32 @@ async function openFileViewer(fileId) {
             const off = pic.getElementsByTagName('a:off')[0];
             const ext = pic.getElementsByTagName('a:ext')[0];
             if (imgUrl && off && ext) {
-              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 100;
-              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 100;
-              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 100;
-              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 100;
-              elementsHtml += `<img src="${imgUrl}" class="ppt-abs-img" style="left:${left}%; top:${top}%; width:${width}%; height:${height}%;" />`;
+              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 960;
+              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 540;
+              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 960;
+              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 540;
+              elementsHtml += `<img src="${imgUrl}" class="ppt-abs-img" style="left:${left}px; top:${top}px; width:${width}px; height:${height}px;" />`;
             }
           }
 
-          // 4. Render every Shape / Textbox (<p:sp>) at its exact X, Y, Width, Height %
+          // Render Shapes & Textboxes (<p:sp>) in 960x540 Desktop Coordinates
           for (const sp of xmlDoc.getElementsByTagName('p:sp')) {
             const off = sp.getElementsByTagName('a:off')[0];
             const ext = sp.getElementsByTagName('a:ext')[0];
             const paragraphs = sp.getElementsByTagName('a:p');
             let paraHtml = '';
             let hasText = false;
+
+            // Check shape background fill if present
+            let shapeBg = '';
+            const spPr = sp.getElementsByTagName('p:spPr')[0];
+            if (spPr) {
+              const solidFill = spPr.getElementsByTagName('a:solidFill')[0];
+              if (solidFill) {
+                const sClr = solidFill.getElementsByTagName('a:srgbClr')[0];
+                if (sClr && sClr.getAttribute('val')) shapeBg = `background:#${sClr.getAttribute('val')}; border-radius:8px;`;
+              }
+            }
 
             for (const p of paragraphs) {
               const runs = p.getElementsByTagName('a:r');
@@ -365,33 +486,34 @@ async function openFileViewer(fileId) {
                 hasText = true;
                 const rPr = r.getElementsByTagName('a:rPr')[0];
                 let color = '#f8fafc';
-                let fontSizePx = 10;
+                let fontSizePx = 18;
                 let bold = '';
                 if (rPr) {
                   const sz = rPr.getAttribute('sz');
-                  if (sz) fontSizePx = Math.max(7, Math.min(22, (parseInt(sz, 10) / 100) * 0.48));
+                  if (sz) fontSizePx = Math.max(12, Math.min(44, (parseInt(sz, 10) / 100) * 1.15));
                   if (rPr.getAttribute('b') === '1') bold = 'font-weight:700;';
                   const srgb = rPr.getElementsByTagName('a:srgbClr')[0];
                   if (srgb && srgb.getAttribute('val')) color = '#' + srgb.getAttribute('val');
                 }
                 lineHtml += `<span style="color:${color}; font-size:${fontSizePx}px; ${bold}">${escapeHtml(tEl.textContent)}</span>`;
               }
-              if (lineHtml) paraHtml += `<div>${lineHtml}</div>`;
+              if (lineHtml) paraHtml += `<div style="margin-bottom:4px;">${lineHtml}</div>`;
             }
 
             if (hasText && off && ext) {
-              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 100;
-              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 100;
-              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 100;
-              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 100;
-              elementsHtml += `<div class="ppt-abs-textbox" style="left:${left}%; top:${top}%; width:${width}%; height:${height}%;">${paraHtml}</div>`;
+              const left = (parseInt(off.getAttribute('x'), 10) / slideW) * 960;
+              const top = (parseInt(off.getAttribute('y'), 10) / slideH) * 540;
+              const width = (parseInt(ext.getAttribute('cx'), 10) / slideW) * 960;
+              const height = (parseInt(ext.getAttribute('cy'), 10) / slideH) * 540;
+              elementsHtml += `<div class="ppt-abs-textbox" style="left:${left}px; top:${top}px; width:${width}px; height:${height}px; ${shapeBg}">${paraHtml}</div>`;
             }
           }
 
           slidesHtml += `
-            <div class="ppt-true-slide" style="background:${slideBg};">
-              <span class="ppt-slide-num-pill">${i + 1} / ${slideFiles.length}</span>
-              ${elementsHtml}
+            <div class="ppt-slide-outer" style="height:${scaledHeight}px;">
+              <div class="ppt-virtual-canvas" style="background:${slideBg}; transform:scale(${slideScale});">
+                ${elementsHtml}
+              </div>
             </div>`;
         }
         viewer.innerHTML = slidesHtml;
@@ -417,7 +539,7 @@ async function openFileViewer(fileId) {
     } else if (['mp4', 'webm', 'mkv', 'mov'].includes(file.ext)) {
       viewer.innerHTML = `<video src="${blobUrl}" controls style="width:100%; max-height:80vh;"></video>`;
     } else if (['mp3', 'wav', 'ogg', 'm4a'].includes(file.ext)) {
-      viewer.innerHTML = `<div style="padding:30px; text-align:center;"><h3>🎵 ${file.name}</h3><br><audio src="${blobUrl}" controls style="width:100%;"></audio></div>`;
+      viewer.innerHTML = `<div style="padding:30px; text-align:center; color:#fff;"><h3>🎵 ${file.name}</h3><br><audio src="${blobUrl}" controls style="width:100%;"></audio></div>`;
     } else if (file.ext === 'md') {
       viewer.style.background = '#fff';
       viewer.innerHTML = marked.parse(new TextDecoder().decode(clonedBuffer));
@@ -427,6 +549,12 @@ async function openFileViewer(fileId) {
       const text = new TextDecoder('utf-8', { fatal: false }).decode(clonedBuffer);
       viewer.innerHTML = `<pre style="white-space:pre-wrap; font-family:monospace; font-size:13px; background:#fff; padding:12px;">${escapeHtml(text.slice(0, 150000))}</pre>`;
     }
+
+    // Initialize zoom base dimensions & floating scroll handle after render
+    setTimeout(() => {
+      captureBaseDimensions();
+      wrapper.dispatchEvent(new Event('scroll'));
+    }, 120);
   } catch (err) {
     viewer.innerHTML = `<p style="color:red; padding:16px;">Preview Error: ${err.message}</p>`;
   }
@@ -466,7 +594,9 @@ function renderExcelSheet(sheetIndex) {
   tableHtml += `</tbody></table>`;
 
   viewer.style.padding = '0';
+  viewer.style.background = '#fff';
   viewer.innerHTML = tabsHtml + tableHtml;
+  setTimeout(captureBaseDimensions, 80);
 }
 
 function toggleEditMode() {
@@ -1011,8 +1141,8 @@ function toggleFileMenu(e, id) {
 
 function closePlaylistModal() { document.getElementById('playlistModal').classList.add('hidden'); }
 function closeViewer() {
-  document.getElementById('viewerContent').style.padding = '12px';
   document.getElementById('viewerModal').classList.add('hidden');
+  document.getElementById('pageCounterPill').classList.add('hidden');
 }
 function setSyncDot(state) { document.getElementById('syncIndicator').className = 'sync-dot ' + state; }
 function getGitConfig() { return { user: localStorage.getItem('git_user'), repo: localStorage.getItem('git_repo'), token: localStorage.getItem('git_token') }; }
